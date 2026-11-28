@@ -45,10 +45,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes piece-in {
+@keyframes piece-pop {
   from {
-    opacity: 0.4;
-    transform: scale(0.86);
+    opacity: 0;
+    transform: scale(0.82);
   }
   to {
     opacity: 1;
@@ -56,6 +56,79 @@
   }
 }
 
-.animate-piece-in {
-  animation: piece-in 150ms ease-out forwards;
+@keyframes piece-glide {
+  from {
+    transform: translate3d(var(--glide-x, 0%), var(--glide-y, 0%), 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ghost-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes win-piece-pulse {
+  0%,
+  100% {
+    transform: scale(1.03);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes win-halo-pulse {
+  0%,
+  100% {
+    opacity: 0.22;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.48;
+    transform: scale(1.1);
+  }
+}
+
+.animate-piece-pop {
+  animation: piece-pop var(--piece-pop-ms, 140ms) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-piece-glide {
+  animation: piece-glide var(--piece-glide-ms, 180ms) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  will-change: transform;
+}
+
+.animate-ghost-in {
+  animation: ghost-in var(--piece-pop-ms, 140ms) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.animate-win-pulse {
+  animation: win-piece-pulse 1400ms ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-win-halo {
+  animation: win-halo-pulse 1400ms ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-piece-pop,
+  .animate-piece-glide,
+  .animate-ghost-in,
+  .animate-win-pulse,
+  .animate-win-halo {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

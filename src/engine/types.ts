@@ -13,6 +13,13 @@ export type Move =
   | { type: 'slide'; from: number; to: number }
   | { type: 'swap'; from: number; to: number };
 
+export interface LastMoveInfo {
+  from?: number;
+  to: number;
+  player: Player;
+  isSwap?: boolean;
+}
+
 export type MoveGrade = 'Tuff' | 'Solid' | 'Sloppy' | 'Blunder';
 
 export interface MoveEvaluation {

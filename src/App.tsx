@@ -26,6 +26,7 @@ import type {
   GameMode,
   GameState,
   GridSize,
+  LastMoveInfo,
   Move,
   MoveEvaluation,
   MovementMode,
@@ -55,6 +56,16 @@ const SIM_SPEED_MS: Record<SimSpeed, number> = {
   fast: 100,
 };
 const THEME_STORAGE_KEY = 'tether-theme';
+
+function toLastMoveInfo(move: Move, player: Player): LastMoveInfo {
+  if (move.type === 'place') {
+    return { to: move.to, player };
+  }
+  if (move.type === 'swap') {
+    return { from: move.from, to: move.to, player, isSwap: true };
+  }
+  return { from: move.from, to: move.to, player };
+}
 
 function getInitialTheme(): Theme {
   try {
@@ -86,6 +97,7 @@ export function App() {
   const [gameState, setGameState] = useState<GameState>(() =>
     createInitialState(false, 'free', 3),
   );
+  const [lastMove, setLastMove] = useState<LastMoveInfo | null>(null);
   const [stats, setStats] = useState<Record<Player, PlayerStats>>(() => createInitialStats());
   const [lastHumanEval, setLastHumanEval] = useState<MoveEvaluation | null>(null);
 
@@ -297,6 +309,7 @@ export function App() {
       const terminal = nextState.status.state !== 'playing';
       scheduleEvaluation(stateAtRequest, botMove, terminal);
       playOutcomeSfx(nextState.status, botMove, true);
+      setLastMove(toLastMoveInfo(botMove, stateAtRequest.currentTurn));
       setGameState(nextState);
       setSelectedCell(null);
       setIsSwapArmed(false);
@@ -388,6 +401,7 @@ export function App() {
       botRequestIdRef.current += 1;
       clearPendingWork();
       setGameState(createInitialState(nextSwapMode, nextMovementMode, nextGridSize));
+      setLastMove(null);
       setStats(createInitialStats());
       setLastHumanEval(null);
       setSelectedCell(null);
@@ -463,6 +477,7 @@ export function App() {
       const terminal = nextState.status.state !== 'playing';
       scheduleEvaluation(gameState, move, terminal);
       playOutcomeSfx(nextState.status, move, false);
+      setLastMove(toLastMoveInfo(move, gameState.currentTurn));
       setGameState(nextState);
       setSelectedCell(null);
       setIsSwapArmed(false);
@@ -839,6 +854,7 @@ export function App() {
 
         <Board
           gameState={gameState}
+          lastMove={lastMove}
           selectedCell={effectiveSelectedCell}
           validSlideTargets={validSlideTargets}
           validSwapTargets={validSwapTargets}
@@ -848,6 +864,7 @@ export function App() {
           isSwapArmed={isSwapArmed}
           isInteractive={!isFinished && !isBotTurn && !isBotVsBot}
           compact={isBotVsBot}
+          fastAnimations={isBotVsBot && simSpeed === 'fast'}
           onCellClick={handleCellClick}
         />
 
