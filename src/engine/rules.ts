@@ -3,6 +3,7 @@ import type {
   GameState,
   Move,
   MoveEvaluation,
+  MovementMode,
   Phase,
   Player,
   PlayerStats,
@@ -34,6 +35,17 @@ export function isCenterLocked(
   return getPhase(state) === 'placement' && state.moveCount < 2;
 }
 
+export function getOldestPiece(
+  state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPlace' | 'xQueue' | 'oQueue'>,
+  player: Player,
+): number | null {
+  if (getPhase(state) !== 'movement') {
+    return null;
+  }
+  const queue = player === 'X' ? state.xQueue : state.oQueue;
+  return queue.length > 0 ? queue[0] : null;
+}
+
 export function boardToString(board: Board): string {
   let out = '';
   for (let i = 0; i < 9; i++) {
@@ -48,8 +60,15 @@ export function getStateHash(
   currentTurn: Player,
   xHasSwap: boolean,
   oHasSwap: boolean,
+  movementMode: MovementMode = 'free',
+  xQueue: readonly number[] = [],
+  oQueue: readonly number[] = [],
 ): string {
-  return `${boardToString(board)}|${currentTurn}|${xHasSwap}|${oHasSwap}`;
+  const base = `${boardToString(board)}|${currentTurn}|${xHasSwap}|${oHasSwap}`;
+  if (movementMode === 'fifo') {
+    return `${base}|${xQueue.join('')}|${oQueue.join('')}`;
+  }
+  return base;
 }
 
 export function findWinningLine(board: Board, player: Player): number[] | null {
@@ -62,12 +81,18 @@ export function findWinningLine(board: Board, player: Player): number[] | null {
   return null;
 }
 
-export function createInitialState(swapMode: boolean): GameState {
+export function createInitialState(
+  swapMode: boolean,
+  movementMode: MovementMode = 'free',
+): GameState {
   return {
     board: Array(9).fill(null),
     currentTurn: 'X',
+    movementMode,
     xPiecesToPlace: 3,
     oPiecesToPlace: 3,
+    xQueue: [],
+    oQueue: [],
     moveCount: 0,
     swapMode,
     xHasSwap: swapMode,
@@ -97,7 +122,7 @@ export function getLegalMoves(state: GameState): Move[] {
   }
 
   const moves: Move[] = [];
-  const { board, currentTurn } = state;
+  const { board, currentTurn, movementMode } = state;
 
   if (getPhase(state) === 'placement') {
     const centerLocked = isCenterLocked(state);
@@ -113,11 +138,25 @@ export function getLegalMoves(state: GameState): Move[] {
     return moves;
   }
 
-  for (let from = 0; from < 9; from++) {
-    if (board[from] !== currentTurn) continue;
-    for (let to = 0; to < 9; to++) {
-      if (board[to] === null) {
-        moves.push({ type: 'slide', from, to });
+  if (movementMode === 'fifo') {
+    const queue = currentTurn === 'X' ? state.xQueue : state.oQueue;
+    if (queue.length > 0) {
+      const oldest = queue[0];
+      if (board[oldest] === currentTurn) {
+        for (let to = 0; to < 9; to++) {
+          if (board[to] === null) {
+            moves.push({ type: 'slide', from: oldest, to });
+          }
+        }
+      }
+    }
+  } else {
+    for (let from = 0; from < 9; from++) {
+      if (board[from] !== currentTurn) continue;
+      for (let to = 0; to < 9; to++) {
+        if (board[to] === null) {
+          moves.push({ type: 'slide', from, to });
+        }
       }
     }
   }
@@ -143,6 +182,12 @@ export function getLegalSlidesForPiece(state: GameState, from: number): number[]
   }
   if (state.board[from] !== state.currentTurn) {
     return [];
+  }
+  if (state.movementMode === 'fifo') {
+    const oldest = getOldestPiece(state, state.currentTurn);
+    if (oldest === null || from !== oldest) {
+      return [];
+    }
   }
   const targets: number[] = [];
   for (let to = 0; to < 9; to++) {
@@ -177,6 +222,14 @@ export function movesEqual(a: Move, b: Move): boolean {
   return false;
 }
 
+function replaceQueueIndex(queue: number[], oldCell: number, newCell: number): number[] {
+  const idx = queue.indexOf(oldCell);
+  if (idx === -1) return queue;
+  const next = queue.slice();
+  next[idx] = newCell;
+  return next;
+}
+
 export function applyMove(state: GameState, move: Move): GameState {
   if (state.status.state !== 'playing') {
     throw new Error('Cannot apply move to a finished game.');
@@ -189,6 +242,8 @@ export function applyMove(state: GameState, move: Move): GameState {
 
   let nextXPieces = state.xPiecesToPlace;
   let nextOPieces = state.oPiecesToPlace;
+  let nextXQueue = state.xQueue.slice();
+  let nextOQueue = state.oQueue.slice();
   let nextXHasSwap = state.xHasSwap;
   let nextOHasSwap = state.oHasSwap;
 
@@ -205,8 +260,10 @@ export function applyMove(state: GameState, move: Move): GameState {
     nextBoard[move.to] = mover;
     if (mover === 'X') {
       nextXPieces -= 1;
+      nextXQueue.push(move.to);
     } else {
       nextOPieces -= 1;
+      nextOQueue.push(move.to);
     }
   } else if (move.type === 'slide') {
     if (phase !== 'movement') {
@@ -214,6 +271,25 @@ export function applyMove(state: GameState, move: Move): GameState {
     }
     if (nextBoard[move.from] !== mover || nextBoard[move.to] !== null) {
       throw new Error('Invalid move source or target.');
+    }
+    if (state.movementMode === 'fifo') {
+      const activeQueue = mover === 'X' ? nextXQueue : nextOQueue;
+      if (activeQueue.length === 0 || activeQueue[0] !== move.from) {
+        throw new Error('In FIFO mode, you must move your oldest piece.');
+      }
+      const rotated = activeQueue.slice(1);
+      rotated.push(move.to);
+      if (mover === 'X') {
+        nextXQueue = rotated;
+      } else {
+        nextOQueue = rotated;
+      }
+    } else {
+      if (mover === 'X') {
+        nextXQueue = replaceQueueIndex(nextXQueue, move.from, move.to);
+      } else {
+        nextOQueue = replaceQueueIndex(nextOQueue, move.from, move.to);
+      }
     }
     nextBoard[move.from] = null;
     nextBoard[move.to] = mover;
@@ -232,8 +308,12 @@ export function applyMove(state: GameState, move: Move): GameState {
     nextBoard[move.to] = mover;
     if (mover === 'X') {
       nextXHasSwap = false;
+      nextXQueue = replaceQueueIndex(nextXQueue, move.from, move.to);
+      nextOQueue = replaceQueueIndex(nextOQueue, move.to, move.from);
     } else {
       nextOHasSwap = false;
+      nextOQueue = replaceQueueIndex(nextOQueue, move.from, move.to);
+      nextXQueue = replaceQueueIndex(nextXQueue, move.to, move.from);
     }
   }
 
@@ -243,8 +323,11 @@ export function applyMove(state: GameState, move: Move): GameState {
     return {
       board: nextBoard,
       currentTurn: opponent,
+      movementMode: state.movementMode,
       xPiecesToPlace: nextXPieces,
       oPiecesToPlace: nextOPieces,
+      xQueue: nextXQueue,
+      oQueue: nextOQueue,
       moveCount: nextMoveCount,
       swapMode: state.swapMode,
       xHasSwap: nextXHasSwap,
@@ -264,8 +347,11 @@ export function applyMove(state: GameState, move: Move): GameState {
   const draftForOpponentCheck: GameState = {
     board: nextBoard,
     currentTurn: opponent,
+    movementMode: state.movementMode,
     xPiecesToPlace: nextXPieces,
     oPiecesToPlace: nextOPieces,
+    xQueue: nextXQueue,
+    oQueue: nextOQueue,
     moveCount: nextMoveCount,
     swapMode: state.swapMode,
     xHasSwap: nextXHasSwap,
@@ -289,7 +375,15 @@ export function applyMove(state: GameState, move: Move): GameState {
     };
   }
 
-  const hash = getStateHash(nextBoard, opponent, nextXHasSwap, nextOHasSwap);
+  const hash = getStateHash(
+    nextBoard,
+    opponent,
+    nextXHasSwap,
+    nextOHasSwap,
+    state.movementMode,
+    nextXQueue,
+    nextOQueue,
+  );
   const nextRepetitionCounts = { ...state.repetitionCounts };
   const nextCount = (nextRepetitionCounts[hash] ?? 0) + 1;
   nextRepetitionCounts[hash] = nextCount;
@@ -297,8 +391,11 @@ export function applyMove(state: GameState, move: Move): GameState {
   return {
     board: nextBoard,
     currentTurn: opponent,
+    movementMode: state.movementMode,
     xPiecesToPlace: nextXPieces,
     oPiecesToPlace: nextOPieces,
+    xQueue: nextXQueue,
+    oQueue: nextOQueue,
     moveCount: nextMoveCount,
     swapMode: state.swapMode,
     xHasSwap: nextXHasSwap,

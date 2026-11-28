@@ -1,16 +1,20 @@
-import type { Difficulty, GameMode, Phase } from '../engine/types';
+import type { Difficulty, GameMode, MovementMode, Phase, Player } from '../engine/types';
 
 export type Theme = 'light' | 'dark';
 
 interface HeaderProps {
   mode: GameMode;
   difficulty: Difficulty;
+  movementMode: MovementMode;
   swapMode: boolean;
+  humanPlayer: Player;
   phase: Phase;
   theme: Theme;
   onModeChange: (mode: GameMode) => void;
   onDifficultyChange: (difficulty: Difficulty) => void;
+  onMovementModeChange: (movementMode: MovementMode) => void;
   onToggleSwapMode: (enabled: boolean) => void;
+  onHumanPlayerChange: (player: Player) => void;
   onReset: () => void;
   onOpenRules: () => void;
   onToggleTheme: () => void;
@@ -21,18 +25,22 @@ const DIFFICULTIES: readonly Difficulty[] = ['Easy', 'Medium', 'Tuff'];
 export function Header({
   mode,
   difficulty,
+  movementMode,
   swapMode,
+  humanPlayer,
   phase,
   theme,
   onModeChange,
   onDifficultyChange,
+  onMovementModeChange,
   onToggleSwapMode,
+  onHumanPlayerChange,
   onReset,
   onOpenRules,
   onToggleTheme,
 }: HeaderProps) {
   return (
-    <header className="w-full max-w-[420px] shrink-0 flex flex-col gap-2">
+    <header className="w-full max-w-[420px] shrink-0 flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-baseline gap-2.5">
           <h1 className="font-editorial text-2xl sm:text-[26px] font-semibold tracking-tight text-[#1C1B18] dark:text-[#F2F0EA] leading-none">
@@ -47,7 +55,7 @@ export function Header({
           <button
             type="button"
             onClick={onReset}
-            className="min-h-[38px] px-3 rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-xs font-medium text-[#1C1B18] dark:text-[#F2F0EA] transition-all duration-150 ease-out cursor-pointer"
+            className="min-h-[36px] px-2.5 rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-xs font-medium text-[#1C1B18] dark:text-[#F2F0EA] transition-all duration-150 ease-out cursor-pointer"
           >
             Reset
           </button>
@@ -56,7 +64,7 @@ export function Header({
             onClick={onToggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            className="min-w-[38px] min-h-[38px] rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] flex items-center justify-center transition-all duration-150 ease-out cursor-pointer"
+            className="min-w-[36px] min-h-[36px] rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] flex items-center justify-center transition-all duration-150 ease-out cursor-pointer"
           >
             {theme === 'dark' ? (
               <svg
@@ -93,7 +101,7 @@ export function Header({
             rel="noopener noreferrer"
             aria-label="View source on GitHub"
             title="GitHub"
-            className="min-w-[38px] min-h-[38px] rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] flex items-center justify-center transition-all duration-150 ease-out"
+            className="min-w-[36px] min-h-[36px] rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] flex items-center justify-center transition-all duration-150 ease-out"
           >
             <svg
               className="w-4 h-4"
@@ -113,13 +121,14 @@ export function Header({
             onClick={onOpenRules}
             aria-label="How to play"
             title="Rules"
-            className="min-w-[38px] min-h-[38px] rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-sm font-semibold text-[#1C1B18] dark:text-[#F2F0EA] flex items-center justify-center transition-all duration-150 ease-out cursor-pointer"
+            className="min-w-[36px] min-h-[36px] rounded-lg border border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] active:scale-[0.98] text-sm font-semibold text-[#1C1B18] dark:text-[#F2F0EA] flex items-center justify-center transition-all duration-150 ease-out cursor-pointer"
           >
             ?
           </button>
         </div>
       </div>
 
+      {/* Control Row 1: Mode, Difficulty, Play as X/O */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
         <div
           role="group"
@@ -129,7 +138,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onModeChange('bot')}
-            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               mode === 'bot'
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
@@ -140,7 +149,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onModeChange('human')}
-            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               mode === 'human'
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
@@ -151,37 +160,101 @@ export function Header({
         </div>
 
         {mode === 'bot' && (
-          <div
-            role="group"
-            aria-label="Bot difficulty"
-            className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
-          >
-            {DIFFICULTIES.map((level) => (
-              <button
-                key={level}
-                type="button"
-                onClick={() => onDifficultyChange(level)}
-                className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
-                  difficulty === level
-                    ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
-                    : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
-                }`}
-              >
-                {level}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Bot difficulty"
+              className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
+            >
+              {DIFFICULTIES.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => onDifficultyChange(level)}
+                  className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+                    difficulty === level
+                      ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
+                      : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+                  }`}
+                >
+                  {level}
+                </button>
+              ))}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Play as X or O"
+              className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
+            >
+              {(['X', 'O'] as const).map((side) => {
+                const selected = humanPlayer === side;
+                const sideColor =
+                  side === 'X'
+                    ? 'text-[#B8432E] dark:text-[#E67663]'
+                    : 'text-[#1F5E6B] dark:text-[#5AB2C2]';
+                return (
+                  <button
+                    key={side}
+                    type="button"
+                    onClick={() => onHumanPlayerChange(side)}
+                    aria-label={side === 'X' ? 'Play as X (go first)' : 'Play as O (bot goes first)'}
+                    title={side === 'X' ? 'Play as X (first)' : 'Play as O (second)'}
+                    className={`px-2 py-1 rounded-md font-semibold transition-all duration-150 ease-out cursor-pointer ${
+                      selected
+                        ? `bg-[#F7F6F2] dark:bg-[#161614] ${sideColor} border border-[#D6D3C9] dark:border-[#36342F]`
+                        : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+                    }`}
+                  >
+                    {side}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
+      </div>
+
+      {/* Control Row 2: Movement Mode (Free / FIFO) & Swap Variant */}
+      <div className="flex items-center justify-between gap-1.5 text-xs">
+        <div
+          role="group"
+          aria-label="Movement mode"
+          className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
+        >
+          <button
+            type="button"
+            onClick={() => onMovementModeChange('free')}
+            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+              movementMode === 'free'
+                ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
+                : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+            }`}
+          >
+            Free
+          </button>
+          <button
+            type="button"
+            onClick={() => onMovementModeChange('fifo')}
+            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+              movementMode === 'fifo'
+                ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
+                : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+            }`}
+          >
+            FIFO
+          </button>
+        </div>
 
         <div
           role="group"
-          aria-label="Game variant"
+          aria-label="Swap option"
           className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
         >
           <button
             type="button"
             onClick={() => onToggleSwapMode(false)}
-            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               !swapMode
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
@@ -192,7 +265,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onToggleSwapMode(true)}
-            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               swapMode
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'

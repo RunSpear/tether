@@ -6,6 +6,9 @@ interface BoardProps {
   selectedCell: number | null;
   validSlideTargets: number[];
   validSwapTargets: number[];
+  oldestXCell: number | null;
+  oldestOCell: number | null;
+  highlightSelectablePieces: boolean;
   isSwapArmed: boolean;
   isInteractive: boolean;
   onCellClick: (index: number) => void;
@@ -16,18 +19,21 @@ export function Board({
   selectedCell,
   validSlideTargets,
   validSwapTargets,
+  oldestXCell,
+  oldestOCell,
+  highlightSelectablePieces,
   isSwapArmed,
   isInteractive,
   onCellClick,
 }: BoardProps) {
   const phase = getPhase(gameState);
-  const { board, currentTurn, status, lastMove } = gameState;
+  const { board, currentTurn, movementMode, status, lastMove } = gameState;
   const winningLine = status.state === 'won' ? status.winningLine : null;
   const activeColor = currentTurn === 'X' ? 'var(--accent-x)' : 'var(--accent-o)';
   const centerLocked = isCenterLocked(gameState);
 
   return (
-    <div className="w-full max-w-[min(86vw,348px,42dvh)] sm:max-w-[min(80vw,390px,46dvh)] aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-2.5 sm:p-3.5 transition-colors duration-150 ease-out">
+    <div className="w-full max-w-[min(86vw,340px,38dvh)] sm:max-w-[min(80vw,380px,43dvh)] aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-2.5 sm:p-3.5 transition-colors duration-150 ease-out">
       <div className="grid grid-cols-3 grid-rows-3 gap-2 sm:gap-2.5 w-full h-full">
         {board.map((cell, index) => {
           const isTurn1Locked = centerLocked && index === 4;
@@ -44,7 +50,17 @@ export function Board({
             isInteractive &&
             phase === 'movement' &&
             cell === currentTurn &&
-            status.state === 'playing';
+            status.state === 'playing' &&
+            (movementMode === 'free' || isSwapArmed);
+          const isOldestCell =
+            movementMode === 'fifo' &&
+            phase === 'movement' &&
+            ((cell === 'X' && index === oldestXCell) || (cell === 'O' && index === oldestOCell));
+          const isSelectableCue =
+            highlightSelectablePieces &&
+            cell === currentTurn &&
+            !isSelected &&
+            winningLine === null;
           const isWinningCell = winningLine !== null && winningLine.includes(index);
           const isDimmedByWin = winningLine !== null && cell !== null && !isWinningCell;
           const isLastDestination = lastMove !== null && lastMove.to === index;
@@ -59,10 +75,36 @@ export function Board({
           const stateDesc = isTurn1Locked
             ? 'locked for round 1'
             : cell === 'X'
-              ? 'Player X piece'
+              ? isOldestCell
+                ? 'Player X oldest piece'
+                : 'Player X piece'
               : cell === 'O'
-                ? 'Player O piece'
+                ? isOldestCell
+                  ? 'Player O oldest piece'
+                  : 'Player O piece'
                 : 'empty';
+
+          let ringClass = '';
+          if (isWinningCell || isSelected) {
+            ringClass =
+              'ring-3 ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105';
+          } else if (isSwapTarget) {
+            ringClass =
+              'ring-2 ring-dashed ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105';
+          } else if (isOldestCell) {
+            ringClass =
+              'ring-2 ring-dashed ring-[#5C5A54]/75 dark:ring-[#A3A096]/75 ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614]';
+          } else if (isSelectableCue) {
+            ringClass =
+              'ring-2 ring-[#1C1B18]/30 dark:ring-[#F2F0EA]/30 ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614]';
+          }
+
+          let opacityClass = 'opacity-100';
+          if (isDimmedByWin) {
+            opacityClass = 'opacity-40';
+          } else if (isOldestCell && !isWinningCell && !isSwapTarget) {
+            opacityClass = isSelected ? 'opacity-85' : 'opacity-75';
+          }
 
           return (
             <button
@@ -116,19 +158,7 @@ export function Board({
                     cell === 'X'
                       ? 'bg-[#B8432E] dark:bg-[#E67663]'
                       : 'bg-[#1F5E6B] dark:bg-[#5AB2C2]'
-                  } ${
-                    isSelected
-                      ? 'ring-3 ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105'
-                      : ''
-                  } ${
-                    isSwapTarget
-                      ? 'ring-2 ring-dashed ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105'
-                      : ''
-                  } ${
-                    isWinningCell
-                      ? 'ring-3 ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105'
-                      : ''
-                  } ${isDimmedByWin ? 'opacity-40' : 'opacity-100'}`}
+                  } ${ringClass} ${opacityClass}`}
                 >
                   {cell === 'X' ? (
                     <svg
@@ -153,6 +183,14 @@ export function Board({
                     >
                       <circle cx="12" cy="12" r="6.5" />
                     </svg>
+                  )}
+
+                  {isOldestCell && status.state === 'playing' && (
+                    <span
+                      title="Oldest piece (moves next)"
+                      className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#F7F6F2] dark:bg-[#161614] border border-[#5C5A54] dark:border-[#A3A096]"
+                      aria-hidden="true"
+                    />
                   )}
 
                   {isLastDestination && !isSelected && status.state === 'playing' && (

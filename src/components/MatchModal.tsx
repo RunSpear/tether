@@ -7,6 +7,7 @@ interface MatchModalProps {
   gameState: GameState;
   mode: GameMode;
   difficulty: Difficulty;
+  humanPlayer: Player;
   stats: Record<Player, PlayerStats>;
   onPlayAgain: () => void;
   onInspectBoard: () => void;
@@ -17,6 +18,7 @@ export function MatchModal({
   gameState,
   mode,
   difficulty,
+  humanPlayer,
   stats,
   onPlayAgain,
   onInspectBoard,
@@ -32,8 +34,10 @@ export function MatchModal({
 
   if (!isOpen || gameState.status.state === 'playing') return null;
 
-  const xLabel = mode === 'bot' ? 'You (X)' : 'Player X';
-  const oLabel = mode === 'bot' ? `Bot · ${difficulty} (O)` : 'Player O';
+  const xLabel =
+    mode === 'bot' ? (humanPlayer === 'X' ? 'You (X)' : `Bot · ${difficulty} (X)`) : 'Player X';
+  const oLabel =
+    mode === 'bot' ? (humanPlayer === 'O' ? 'You (O)' : `Bot · ${difficulty} (O)`) : 'Player O';
 
   let headline = '';
   let subline = '';

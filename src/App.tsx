@@ -11,6 +11,8 @@ import {
   createInitialStats,
   getLegalSlidesForPiece,
   getLegalSwapsForPiece,
+  getOldestPiece,
+  getOpponent,
   getPhase,
   recordEvaluation,
   resolveTiebreaker,
@@ -21,6 +23,7 @@ import type {
   GameState,
   Move,
   MoveEvaluation,
+  MovementMode,
   Player,
   PlayerStats,
 } from './engine/types';
@@ -53,9 +56,13 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [mode, setMode] = useState<GameMode>('bot');
   const [difficulty, setDifficulty] = useState<Difficulty>('Medium');
+  const [movementMode, setMovementMode] = useState<MovementMode>('free');
   const [swapMode, setSwapMode] = useState<boolean>(false);
+  const [humanPlayer, setHumanPlayer] = useState<Player>('X');
 
-  const [gameState, setGameState] = useState<GameState>(() => createInitialState(false));
+  const [gameState, setGameState] = useState<GameState>(() =>
+    createInitialState(false, 'free'),
+  );
   const [stats, setStats] = useState<Record<Player, PlayerStats>>(() => createInitialStats());
   const [lastHumanEval, setLastHumanEval] = useState<MoveEvaluation | null>(null);
 
@@ -71,7 +78,8 @@ export function App() {
 
   const phase = getPhase(gameState);
   const isFinished = gameState.status.state !== 'playing';
-  const isBotTurn = mode === 'bot' && gameState.currentTurn === 'O' && !isFinished;
+  const botPlayer = getOpponent(humanPlayer);
+  const isBotTurn = mode === 'bot' && gameState.currentTurn === botPlayer && !isFinished;
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -94,33 +102,36 @@ export function App() {
     pendingEvalsRef.current = [];
   }, []);
 
-  const drainEvaluationsSync = useCallback((targetMatchId: number) => {
-    if (evalTimerRef.current !== null) {
-      window.clearTimeout(evalTimerRef.current);
-      evalTimerRef.current = null;
-    }
-    const items = pendingEvalsRef.current.filter((item) => item.matchId === targetMatchId);
-    pendingEvalsRef.current = [];
-    if (items.length === 0) return;
-
-    const evals = items.map((item) => evaluateMoveQuality(item.stateBeforeMove, item.move));
-    if (matchIdRef.current !== targetMatchId) return;
-
-    setStats((prev) => {
-      let updated = prev;
-      for (let i = 0; i < evals.length; i++) {
-        updated = recordEvaluation(updated, evals[i]);
+  const drainEvaluationsSync = useCallback(
+    (targetMatchId: number) => {
+      if (evalTimerRef.current !== null) {
+        window.clearTimeout(evalTimerRef.current);
+        evalTimerRef.current = null;
       }
-      return updated;
-    });
+      const items = pendingEvalsRef.current.filter((item) => item.matchId === targetMatchId);
+      pendingEvalsRef.current = [];
+      if (items.length === 0) return;
 
-    const latestHuman = [...evals]
-      .reverse()
-      .find((ev) => !(mode === 'bot' && ev.player === 'O'));
-    if (latestHuman) {
-      setLastHumanEval(latestHuman);
-    }
-  }, [mode]);
+      const evals = items.map((item) => evaluateMoveQuality(item.stateBeforeMove, item.move));
+      if (matchIdRef.current !== targetMatchId) return;
+
+      setStats((prev) => {
+        let updated = prev;
+        for (let i = 0; i < evals.length; i++) {
+          updated = recordEvaluation(updated, evals[i]);
+        }
+        return updated;
+      });
+
+      const latestHuman = [...evals]
+        .reverse()
+        .find((ev) => mode === 'human' || ev.player === humanPlayer);
+      if (latestHuman) {
+        setLastHumanEval(latestHuman);
+      }
+    },
+    [humanPlayer, mode],
+  );
 
   const scheduleEvaluation = useCallback(
     (stateBeforeMove: GameState, move: Move, isTerminal: boolean) => {
@@ -146,7 +157,7 @@ export function App() {
           if (nextItem.matchId !== matchIdRef.current) return;
 
           setStats((prev) => recordEvaluation(prev, evaluation));
-          if (!(mode === 'bot' && evaluation.player === 'O')) {
+          if (mode === 'human' || evaluation.player === humanPlayer) {
             setLastHumanEval(evaluation);
           }
 
@@ -159,14 +170,14 @@ export function App() {
         }, 0);
       }
     },
-    [drainEvaluationsSync, mode],
+    [drainEvaluationsSync, humanPlayer, mode],
   );
 
   const resetMatch = useCallback(
-    (nextSwapMode: boolean) => {
+    (nextSwapMode: boolean, nextMovementMode: MovementMode = movementMode) => {
       matchIdRef.current += 1;
       clearPendingEvaluations();
-      setGameState(createInitialState(nextSwapMode));
+      setGameState(createInitialState(nextSwapMode, nextMovementMode));
       setStats(createInitialStats());
       setLastHumanEval(null);
       setSelectedCell(null);
@@ -174,34 +185,52 @@ export function App() {
       setIsBotThinking(false);
       setIsMatchModalOpen(false);
     },
-    [clearPendingEvaluations],
+    [clearPendingEvaluations, movementMode],
   );
 
   const handleModeChange = useCallback(
     (nextMode: GameMode) => {
       if (nextMode === mode) return;
       setMode(nextMode);
-      resetMatch(swapMode);
+      resetMatch(swapMode, movementMode);
     },
-    [mode, resetMatch, swapMode],
+    [mode, movementMode, resetMatch, swapMode],
   );
 
   const handleDifficultyChange = useCallback(
     (nextDifficulty: Difficulty) => {
       if (nextDifficulty === difficulty) return;
       setDifficulty(nextDifficulty);
-      resetMatch(swapMode);
+      resetMatch(swapMode, movementMode);
     },
-    [difficulty, resetMatch, swapMode],
+    [difficulty, movementMode, resetMatch, swapMode],
+  );
+
+  const handleMovementModeChange = useCallback(
+    (nextMovementMode: MovementMode) => {
+      if (nextMovementMode === movementMode) return;
+      setMovementMode(nextMovementMode);
+      resetMatch(swapMode, nextMovementMode);
+    },
+    [movementMode, resetMatch, swapMode],
   );
 
   const handleToggleSwapMode = useCallback(
     (enabled: boolean) => {
       if (enabled === swapMode) return;
       setSwapMode(enabled);
-      resetMatch(enabled);
+      resetMatch(enabled, movementMode);
     },
-    [resetMatch, swapMode],
+    [movementMode, resetMatch, swapMode],
+  );
+
+  const handleHumanPlayerChange = useCallback(
+    (nextPlayer: Player) => {
+      if (nextPlayer === humanPlayer) return;
+      setHumanPlayer(nextPlayer);
+      resetMatch(swapMode, movementMode);
+    },
+    [humanPlayer, movementMode, resetMatch, swapMode],
   );
 
   const commitMove = useCallback(
@@ -255,19 +284,39 @@ export function App() {
     };
   }, [clearPendingEvaluations]);
 
+  // In FIFO Phase 2 (when Swap is not armed), automatically select the active player's oldest piece.
+  const effectiveSelectedCell = useMemo(() => {
+    if (
+      gameState.movementMode === 'fifo' &&
+      phase === 'movement' &&
+      !isSwapArmed &&
+      !isBotTurn &&
+      !isFinished
+    ) {
+      return getOldestPiece(gameState, gameState.currentTurn);
+    }
+    return selectedCell;
+  }, [gameState, isBotTurn, isFinished, isSwapArmed, phase, selectedCell]);
+
   const validSlideTargets = useMemo(() => {
-    if (selectedCell === null || phase !== 'movement' || isBotTurn || isFinished) {
+    if (effectiveSelectedCell === null || phase !== 'movement' || isBotTurn || isFinished) {
       return [];
     }
-    return getLegalSlidesForPiece(gameState, selectedCell);
-  }, [gameState, isBotTurn, isFinished, phase, selectedCell]);
+    return getLegalSlidesForPiece(gameState, effectiveSelectedCell);
+  }, [effectiveSelectedCell, gameState, isBotTurn, isFinished, phase]);
 
   const validSwapTargets = useMemo(() => {
-    if (selectedCell === null || phase !== 'movement' || !isSwapArmed || isBotTurn || isFinished) {
+    if (
+      effectiveSelectedCell === null ||
+      phase !== 'movement' ||
+      !isSwapArmed ||
+      isBotTurn ||
+      isFinished
+    ) {
       return [];
     }
-    return getLegalSwapsForPiece(gameState, selectedCell);
-  }, [gameState, isBotTurn, isFinished, isSwapArmed, phase, selectedCell]);
+    return getLegalSwapsForPiece(gameState, effectiveSelectedCell);
+  }, [effectiveSelectedCell, gameState, isBotTurn, isFinished, isSwapArmed, phase]);
 
   const handleCellClick = useCallback(
     (index: number) => {
@@ -280,6 +329,13 @@ export function App() {
         return;
       }
 
+      if (gameState.movementMode === 'fifo' && !isSwapArmed) {
+        if (effectiveSelectedCell !== null && validSlideTargets.includes(index)) {
+          commitMove({ type: 'slide', from: effectiveSelectedCell, to: index });
+        }
+        return;
+      }
+
       const cellOwner = gameState.board[index];
 
       // Clicking own piece selects or switches selection.
@@ -288,29 +344,30 @@ export function App() {
         return;
       }
 
-      if (selectedCell === null) return;
+      if (effectiveSelectedCell === null) return;
 
       if (isSwapArmed) {
         if (validSwapTargets.includes(index)) {
-          commitMove({ type: 'swap', from: selectedCell, to: index });
+          commitMove({ type: 'swap', from: effectiveSelectedCell, to: index });
         }
         return;
       }
 
       if (validSlideTargets.includes(index)) {
-        commitMove({ type: 'slide', from: selectedCell, to: index });
+        commitMove({ type: 'slide', from: effectiveSelectedCell, to: index });
       }
     },
     [
       commitMove,
+      effectiveSelectedCell,
       gameState.board,
       gameState.currentTurn,
       gameState.moveCount,
+      gameState.movementMode,
       isBotTurn,
       isFinished,
       isSwapArmed,
       phase,
-      selectedCell,
       validSlideTargets,
       validSwapTargets,
     ],
@@ -322,13 +379,32 @@ export function App() {
       if (gameState.currentTurn !== player) return;
       const hasSwap = player === 'X' ? gameState.xHasSwap : gameState.oHasSwap;
       if (!hasSwap) return;
+      setSelectedCell(null);
       setIsSwapArmed((prev) => !prev);
     },
-    [gameState.currentTurn, gameState.oHasSwap, gameState.swapMode, gameState.xHasSwap, isBotTurn, isFinished, phase],
+    [
+      gameState.currentTurn,
+      gameState.oHasSwap,
+      gameState.swapMode,
+      gameState.xHasSwap,
+      isBotTurn,
+      isFinished,
+      phase,
+    ],
   );
 
-  const xLabel = mode === 'bot' ? 'You' : 'Player X';
-  const oLabel = mode === 'bot' ? `Bot · ${difficulty}` : 'Player O';
+  const getPlayerLabel = useCallback(
+    (player: Player) => {
+      if (mode === 'bot') {
+        return player === humanPlayer ? `You (${player})` : `Bot · ${difficulty} (${player})`;
+      }
+      return `Player ${player}`;
+    },
+    [difficulty, humanPlayer, mode],
+  );
+
+  const xLabel = getPlayerLabel('X');
+  const oLabel = getPlayerLabel('O');
 
   const statusText = useMemo(() => {
     if (gameState.status.state === 'won') {
@@ -353,23 +429,31 @@ export function App() {
       return `${turnName}: place a piece`;
     }
     if (isSwapArmed) {
-      return selectedCell !== null
+      return effectiveSelectedCell !== null
         ? `${turnName}: tap any opponent piece to swap`
         : `${turnName}: select a piece to swap`;
     }
-    return selectedCell !== null
-      ? `${turnName}: tap any empty square to move`
-      : `${turnName}: select a piece to move`;
+    if (gameState.movementMode === 'fifo') {
+      return `${turnName}: move your oldest piece to an empty square`;
+    }
+    if (effectiveSelectedCell === null) {
+      return mode === 'bot'
+        ? 'Select one of your pieces to move'
+        : `${turnName}: select one of your pieces to move`;
+    }
+    return `${turnName}: tap any empty square to move`;
   }, [
     difficulty,
+    effectiveSelectedCell,
     gameState.currentTurn,
     gameState.moveCount,
+    gameState.movementMode,
     gameState.status,
     isBotThinking,
     isSwapArmed,
+    mode,
     oLabel,
     phase,
-    selectedCell,
     stats,
     xLabel,
   ]);
@@ -377,25 +461,73 @@ export function App() {
   const showRepetitionWarning =
     gameState.status.state === 'playing' && gameState.currentStateRepetition === 2;
 
+  const oldestXCell =
+    gameState.movementMode === 'fifo' ? getOldestPiece(gameState, 'X') : null;
+  const oldestOCell =
+    gameState.movementMode === 'fifo' ? getOldestPiece(gameState, 'O') : null;
+  const highlightSelectablePieces =
+    gameState.movementMode === 'free' &&
+    phase === 'movement' &&
+    effectiveSelectedCell === null &&
+    !isSwapArmed &&
+    !isBotTurn &&
+    !isFinished;
+
+  const topPlayer: Player = mode === 'bot' ? botPlayer : 'O';
+  const bottomPlayer: Player = mode === 'bot' ? humanPlayer : 'X';
+
+  const renderTray = (player: Player) => {
+    const isPlayerBot = mode === 'bot' && player === botPlayer;
+    const unplaced = player === 'X' ? gameState.xPiecesToPlace : gameState.oPiecesToPlace;
+    const hasSwap = player === 'X' ? gameState.xHasSwap : gameState.oHasSwap;
+
+    return (
+      <PieceTray
+        player={player}
+        label={getPlayerLabel(player)}
+        unplacedCount={unplaced}
+        isActive={!isFinished && gameState.currentTurn === player}
+        isBot={isPlayerBot}
+        swapMode={gameState.swapMode}
+        phase={phase}
+        hasSwap={hasSwap}
+        isSwapArmed={gameState.currentTurn === player && isSwapArmed}
+        canArmSwap={
+          !isFinished &&
+          !isPlayerBot &&
+          gameState.currentTurn === player &&
+          phase === 'movement' &&
+          hasSwap
+        }
+        onToggleSwap={() => handleToggleSwapButton(player)}
+        stats={stats[player]}
+      />
+    );
+  };
+
   return (
-    <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] flex flex-col items-center justify-between px-3 py-2.5 sm:px-5 sm:py-4 gap-2 transition-colors duration-150 ease-out">
+    <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] flex flex-col items-center justify-between px-3 py-2 sm:px-5 sm:py-3.5 gap-1.5 transition-colors duration-150 ease-out">
       <Header
         mode={mode}
         difficulty={difficulty}
+        movementMode={movementMode}
         swapMode={swapMode}
+        humanPlayer={humanPlayer}
         phase={phase}
         theme={theme}
         onModeChange={handleModeChange}
         onDifficultyChange={handleDifficultyChange}
+        onMovementModeChange={handleMovementModeChange}
         onToggleSwapMode={handleToggleSwapMode}
-        onReset={() => resetMatch(swapMode)}
+        onHumanPlayerChange={handleHumanPlayerChange}
+        onReset={() => resetMatch(swapMode, movementMode)}
         onOpenRules={() => setIsRulesOpen(true)}
         onToggleTheme={handleToggleTheme}
       />
 
-      <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-center gap-2 sm:gap-2.5">
+      <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 sm:gap-2">
         {/* Status strip */}
-        <div className="w-full max-w-[420px] min-h-[28px] flex items-center justify-between gap-2 px-1">
+        <div className="w-full max-w-[420px] min-h-[26px] flex items-center justify-between gap-2 px-1">
           <p
             className="text-xs sm:text-sm font-medium text-[#1C1B18] dark:text-[#F2F0EA] truncate"
             aria-live="polite"
@@ -426,58 +558,22 @@ export function App() {
           </div>
         </div>
 
-        {/* Opponent / Player O tray */}
-        <PieceTray
-          player="O"
-          label={oLabel}
-          unplacedCount={gameState.oPiecesToPlace}
-          isActive={!isFinished && gameState.currentTurn === 'O'}
-          isBot={mode === 'bot'}
-          swapMode={gameState.swapMode}
-          phase={phase}
-          hasSwap={gameState.oHasSwap}
-          isSwapArmed={gameState.currentTurn === 'O' && isSwapArmed}
-          canArmSwap={
-            !isFinished &&
-            mode === 'human' &&
-            gameState.currentTurn === 'O' &&
-            phase === 'movement' &&
-            gameState.oHasSwap
-          }
-          onToggleSwap={() => handleToggleSwapButton('O')}
-          stats={stats.O}
-        />
+        {renderTray(topPlayer)}
 
         <Board
           gameState={gameState}
-          selectedCell={selectedCell}
+          selectedCell={effectiveSelectedCell}
           validSlideTargets={validSlideTargets}
           validSwapTargets={validSwapTargets}
+          oldestXCell={oldestXCell}
+          oldestOCell={oldestOCell}
+          highlightSelectablePieces={highlightSelectablePieces}
           isSwapArmed={isSwapArmed}
           isInteractive={!isFinished && !isBotTurn}
           onCellClick={handleCellClick}
         />
 
-        {/* Player X tray */}
-        <PieceTray
-          player="X"
-          label={xLabel}
-          unplacedCount={gameState.xPiecesToPlace}
-          isActive={!isFinished && gameState.currentTurn === 'X'}
-          isBot={false}
-          swapMode={gameState.swapMode}
-          phase={phase}
-          hasSwap={gameState.xHasSwap}
-          isSwapArmed={gameState.currentTurn === 'X' && isSwapArmed}
-          canArmSwap={
-            !isFinished &&
-            gameState.currentTurn === 'X' &&
-            phase === 'movement' &&
-            gameState.xHasSwap
-          }
-          onToggleSwap={() => handleToggleSwapButton('X')}
-          stats={stats.X}
-        />
+        {renderTray(bottomPlayer)}
       </main>
 
       <RulesModal isOpen={isRulesOpen} onClose={() => setIsRulesOpen(false)} />
@@ -487,8 +583,9 @@ export function App() {
         gameState={gameState}
         mode={mode}
         difficulty={difficulty}
+        humanPlayer={humanPlayer}
         stats={stats}
-        onPlayAgain={() => resetMatch(swapMode)}
+        onPlayAgain={() => resetMatch(swapMode, movementMode)}
         onInspectBoard={() => setIsMatchModalOpen(false)}
       />
     </div>

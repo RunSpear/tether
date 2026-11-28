@@ -13,6 +13,7 @@ import {
   getLegalMoves,
   getLegalSlidesForPiece,
   getLegalSwapsForPiece,
+  getOldestPiece,
   getPhase,
   getStateHash,
   isLegalSwap,
@@ -25,8 +26,11 @@ function makeMovementState(overrides: Partial<GameState> = {}): GameState {
   return {
     board: ['X', 'O', null, null, 'X', 'O', 'X', null, 'O'],
     currentTurn: 'X',
+    movementMode: 'free',
     xPiecesToPlace: 0,
     oPiecesToPlace: 0,
+    xQueue: [0, 4, 6],
+    oQueue: [1, 5, 8],
     moveCount: 6,
     swapMode: false,
     xHasSwap: false,
@@ -292,5 +296,112 @@ describe('Bot AI & Tactical Score Evaluator', () => {
 
     const equalStats = createInitialStats();
     expect(resolveTiebreaker(equalStats)).toEqual({ winner: null, reason: 'true-draw' });
+  });
+});
+
+describe('FIFO Mode & Transposition Table', () => {
+  it('tracks placement queues, enforces oldest-piece movement, and rotates queue on move', () => {
+    let state = createInitialState(false, 'fifo');
+    // Round 1 center lock still applies in FIFO mode.
+    expect(() => applyMove(state, { type: 'place', to: 4 })).toThrow();
+
+    // Place 6 pieces without winning: X: [0, 4, 7], O: [2, 1, 3].
+    const placements = [0, 2, 4, 1, 7, 3];
+    for (const to of placements) {
+      state = applyMove(state, { type: 'place', to });
+    }
+
+    expect(getPhase(state)).toBe('movement');
+    expect(state.xQueue).toEqual([0, 4, 7]);
+    expect(state.oQueue).toEqual([2, 1, 3]);
+    expect(getOldestPiece(state, 'X')).toBe(0);
+    expect(getOldestPiece(state, 'O')).toBe(2);
+
+    // Only oldest X piece (0) has legal moves (to empty cells 5, 6, 8).
+    expect(getLegalSlidesForPiece(state, 0)).toEqual([5, 6, 8]);
+    expect(getLegalSlidesForPiece(state, 4)).toEqual([]);
+    expect(getLegalSlidesForPiece(state, 7)).toEqual([]);
+    expect(getLegalMoves(state)).toEqual([
+      { type: 'slide', from: 0, to: 5 },
+      { type: 'slide', from: 0, to: 6 },
+      { type: 'slide', from: 0, to: 8 },
+    ]);
+
+    // Attempting to move non-oldest piece throws.
+    expect(() => applyMove(state, { type: 'slide', from: 4, to: 5 })).toThrow();
+
+    // Moving oldest piece 0 -> 5 rotates X's queue to [4, 7, 5].
+    state = applyMove(state, { type: 'slide', from: 0, to: 5 });
+    expect(state.xQueue).toEqual([4, 7, 5]);
+    expect(getOldestPiece(state, 'X')).toBe(4);
+    expect(state.board[0]).toBeNull();
+    expect(state.board[5]).toBe('X');
+  });
+
+  it('preserves queue age/order on Swap in FIFO mode while banning winning swaps', () => {
+    const fifoSwapState = makeMovementState({
+      movementMode: 'fifo',
+      board: ['X', null, 'O', null, 'X', 'O', 'X', null, 'O'],
+      xQueue: [0, 4, 6],
+      oQueue: [2, 5, 8],
+      currentTurn: 'X',
+      swapMode: true,
+      xHasSwap: true,
+      oHasSwap: true,
+    });
+
+    // X swaps middle piece 4 with O's oldest piece 2: ages/positions in queues stay intact.
+    const next = applyMove(fifoSwapState, { type: 'swap', from: 4, to: 2 });
+    expect(next.xQueue).toEqual([0, 2, 6]);
+    expect(next.oQueue).toEqual([4, 5, 8]);
+    expect(next.xHasSwap).toBe(false);
+    expect(next.board[2]).toBe('X');
+    expect(next.board[4]).toBe('O');
+  });
+
+  it('includes queue order in FIFO canonical state hash', () => {
+    const board: Board = ['X', 'O', null, null, 'X', 'O', 'X', null, 'O'];
+    const hashA = getStateHash(board, 'X', false, false, 'fifo', [0, 4, 6], [1, 5, 8]);
+    const hashB = getStateHash(board, 'X', false, false, 'fifo', [4, 6, 0], [1, 5, 8]);
+    expect(hashA).not.toBe(hashB);
+    expect(hashA).toBe('XO..XOX.O|X|false|false|046|158');
+  });
+
+  it('Tuff bot with Transposition Table searches FIFO depth 12 under 150ms and finds forced wins', () => {
+    // X queue [0, 4, 7], O queue [2, 1, 3]; X's oldest piece 0 can move to 6? No, 4 and 7 aren't line with 6.
+    // Give X a 1-move FIFO win: X queue [0, 1, 4], X moves oldest 0 -> 2 to complete [2,4,6]? No, X has 1,4 -> needs 7!
+    const winState = makeMovementState({
+      movementMode: 'fifo',
+      board: ['X', 'X', 'O', 'O', 'X', null, null, null, 'O'],
+      xQueue: [0, 1, 4],
+      oQueue: [2, 3, 8],
+      currentTurn: 'X',
+    });
+    expect(getTuffMove(winState)).toEqual({ type: 'slide', from: 0, to: 7 });
+
+    // Benchmark depth-12 search in non-immediate FIFO movement position.
+    const benchState = makeMovementState({
+      movementMode: 'fifo',
+      board: ['X', 'O', 'O', 'O', 'X', null, null, 'X', null],
+      xQueue: [0, 4, 7],
+      oQueue: [2, 1, 3],
+      currentTurn: 'X',
+    });
+
+    const start = performance.now();
+    const move = getBotMove(benchState, 'Tuff');
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(150);
+    expect(move.type).toBe('slide');
+    if (move.type === 'slide') {
+      expect(move.from).toBe(0);
+    }
+
+    // Easy and Medium return valid oldest-piece moves in FIFO mode.
+    const easyMove = getEasyMove(benchState);
+    const medMove = getMediumMove(benchState);
+    expect(easyMove.type === 'slide' && easyMove.from === 0).toBe(true);
+    expect(medMove.type === 'slide' && medMove.from === 0).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import {
   findWinningLine,
   getLegalMoves,
   getOpponent,
+  getPhase,
   getStateHash,
   isLegalSwap,
   movesEqual,
@@ -14,29 +15,45 @@ import type {
   Move,
   MoveEvaluation,
   MoveGrade,
+  MovementMode,
   Player,
 } from '../engine/types';
 
 interface SearchNode {
   board: Board;
   currentTurn: Player;
+  movementMode: MovementMode;
   xPiecesToPlace: number;
   oPiecesToPlace: number;
+  xQueue: number[];
+  oQueue: number[];
   moveCount: number;
   swapMode: boolean;
   xHasSwap: boolean;
   oHasSwap: boolean;
 }
 
+type TTFlag = 'EXACT' | 'LOWER' | 'UPPER';
+
+interface TTEntry {
+  depth: number;
+  score: number;
+  flag: TTFlag;
+}
+
 const WIN_BASE = 100;
 const FORCED_THRESHOLD = 50;
+const FREE_TUFF_DEPTH = 5;
 
 function toSearchNode(state: GameState): SearchNode {
   return {
     board: state.board.slice(),
     currentTurn: state.currentTurn,
+    movementMode: state.movementMode,
     xPiecesToPlace: state.xPiecesToPlace,
     oPiecesToPlace: state.oPiecesToPlace,
+    xQueue: state.xQueue.slice(),
+    oQueue: state.oQueue.slice(),
     moveCount: state.moveCount,
     swapMode: state.swapMode,
     xHasSwap: state.xHasSwap,
@@ -46,7 +63,7 @@ function toSearchNode(state: GameState): SearchNode {
 
 function generateSearchMoves(node: SearchNode): Move[] {
   const moves: Move[] = [];
-  const { board, currentTurn, moveCount } = node;
+  const { board, currentTurn, moveCount, movementMode } = node;
 
   if (node.xPiecesToPlace > 0 || node.oPiecesToPlace > 0) {
     for (let i = 0; i < 9; i++) {
@@ -58,11 +75,25 @@ function generateSearchMoves(node: SearchNode): Move[] {
     return moves;
   }
 
-  for (let from = 0; from < 9; from++) {
-    if (board[from] !== currentTurn) continue;
-    for (let to = 0; to < 9; to++) {
-      if (board[to] === null) {
-        moves.push({ type: 'slide', from, to });
+  if (movementMode === 'fifo') {
+    const queue = currentTurn === 'X' ? node.xQueue : node.oQueue;
+    if (queue.length > 0) {
+      const oldest = queue[0];
+      if (board[oldest] === currentTurn) {
+        for (let to = 0; to < 9; to++) {
+          if (board[to] === null) {
+            moves.push({ type: 'slide', from: oldest, to });
+          }
+        }
+      }
+    }
+  } else {
+    for (let from = 0; from < 9; from++) {
+      if (board[from] !== currentTurn) continue;
+      for (let to = 0; to < 9; to++) {
+        if (board[to] === null) {
+          moves.push({ type: 'slide', from, to });
+        }
       }
     }
   }
@@ -82,34 +113,74 @@ function generateSearchMoves(node: SearchNode): Move[] {
   return moves;
 }
 
+function replaceQueueCell(queue: number[], oldCell: number, newCell: number): number[] {
+  const idx = queue.indexOf(oldCell);
+  if (idx === -1) return queue.slice();
+  const next = queue.slice();
+  next[idx] = newCell;
+  return next;
+}
+
 function applySearchMove(node: SearchNode, move: Move): SearchNode {
   const nextBoard = node.board.slice();
   const mover = node.currentTurn;
   const opponent = getOpponent(mover);
   let nextXPieces = node.xPiecesToPlace;
   let nextOPieces = node.oPiecesToPlace;
+  let nextXQueue = node.xQueue.slice();
+  let nextOQueue = node.oQueue.slice();
   let nextXHasSwap = node.xHasSwap;
   let nextOHasSwap = node.oHasSwap;
 
   if (move.type === 'place') {
     nextBoard[move.to] = mover;
-    if (mover === 'X') nextXPieces -= 1;
-    else nextOPieces -= 1;
+    if (mover === 'X') {
+      nextXPieces -= 1;
+      nextXQueue.push(move.to);
+    } else {
+      nextOPieces -= 1;
+      nextOQueue.push(move.to);
+    }
   } else if (move.type === 'slide') {
+    if (node.movementMode === 'fifo') {
+      if (mover === 'X') {
+        nextXQueue = nextXQueue.slice(1);
+        nextXQueue.push(move.to);
+      } else {
+        nextOQueue = nextOQueue.slice(1);
+        nextOQueue.push(move.to);
+      }
+    } else {
+      if (mover === 'X') {
+        nextXQueue = replaceQueueCell(nextXQueue, move.from, move.to);
+      } else {
+        nextOQueue = replaceQueueCell(nextOQueue, move.from, move.to);
+      }
+    }
     nextBoard[move.from] = null;
     nextBoard[move.to] = mover;
   } else {
     nextBoard[move.from] = opponent;
     nextBoard[move.to] = mover;
-    if (mover === 'X') nextXHasSwap = false;
-    else nextOHasSwap = false;
+    if (mover === 'X') {
+      nextXHasSwap = false;
+      nextXQueue = replaceQueueCell(nextXQueue, move.from, move.to);
+      nextOQueue = replaceQueueCell(nextOQueue, move.to, move.from);
+    } else {
+      nextOHasSwap = false;
+      nextOQueue = replaceQueueCell(nextOQueue, move.from, move.to);
+      nextXQueue = replaceQueueCell(nextXQueue, move.to, move.from);
+    }
   }
 
   return {
     board: nextBoard,
     currentTurn: opponent,
+    movementMode: node.movementMode,
     xPiecesToPlace: nextXPieces,
     oPiecesToPlace: nextOPieces,
+    xQueue: nextXQueue,
+    oQueue: nextOQueue,
     moveCount: node.moveCount + 1,
     swapMode: node.swapMode,
     xHasSwap: nextXHasSwap,
@@ -121,6 +192,10 @@ function evaluateStatic(node: SearchNode): number {
   const me = node.currentTurn;
   const opp = getOpponent(me);
   const { board } = node;
+  const isFifoMovement =
+    node.movementMode === 'fifo' && node.xPiecesToPlace === 0 && node.oPiecesToPlace === 0;
+  const myOldest = isFifoMovement ? (me === 'X' ? node.xQueue[0] : node.oQueue[0]) : -1;
+  const oppOldest = isFifoMovement ? (opp === 'X' ? node.xQueue[0] : node.oQueue[0]) : -1;
   let score = 0;
 
   // Center control.
@@ -135,7 +210,7 @@ function evaluateStatic(node: SearchNode): number {
     else if (board[c] === opp) score -= 2;
   }
 
-  // 2-in-a-row threats (under free movement, any unblocked 2-in-a-row is an active threat).
+  // 2-in-a-row threats (in FIFO movement, only active if the oldest vanishing piece isn't in the line).
   for (let i = 0; i < WIN_LINES.length; i++) {
     const [a, b, c] = WIN_LINES[i];
     let meCount = 0;
@@ -149,9 +224,11 @@ function evaluateStatic(node: SearchNode): number {
     }
 
     if (meCount === 2 && oppCount === 0) {
-      score += 14;
+      const active = !isFifoMovement || (a !== myOldest && b !== myOldest && c !== myOldest);
+      score += active ? 14 : 3;
     } else if (oppCount === 2 && meCount === 0) {
-      score -= 11;
+      const active = !isFifoMovement || (a !== oppOldest && b !== oppOldest && c !== oppOldest);
+      score -= active ? 11 : 3;
     }
   }
 
@@ -203,6 +280,32 @@ function movePriority(move: Move, threatTargets: Set<number>): number {
   return priority;
 }
 
+function getTTKey(node: SearchNode): string {
+  const base = getStateHash(
+    node.board,
+    node.currentTurn,
+    node.xHasSwap,
+    node.oHasSwap,
+    node.movementMode,
+    node.xQueue,
+    node.oQueue,
+  );
+  const lockSuffix = node.moveCount < 2 ? 'L' : '';
+  return `${base}|${node.xPiecesToPlace}${node.oPiecesToPlace}${lockSuffix}`;
+}
+
+function toTTScore(score: number, ply: number): number {
+  if (score >= FORCED_THRESHOLD) return score + ply;
+  if (score <= -FORCED_THRESHOLD) return score - ply;
+  return score;
+}
+
+function fromTTScore(ttScore: number, ply: number): number {
+  if (ttScore >= FORCED_THRESHOLD) return ttScore - ply;
+  if (ttScore <= -FORCED_THRESHOLD) return ttScore + ply;
+  return ttScore;
+}
+
 function negamax(
   node: SearchNode,
   depth: number,
@@ -210,12 +313,13 @@ function negamax(
   beta: number,
   ply: number,
   repMap: Map<string, number>,
+  tt: Map<string, TTEntry> | null,
   useCycleDetection = true,
-): number {
+): { score: number; pathDependent: boolean } {
   const legalMoves = generateSearchMoves(node);
   if (legalMoves.length === 0) {
     // Current side to move has zero legal moves and loses immediately.
-    return -(WIN_BASE - ply);
+    return { score: -(WIN_BASE - ply), pathDependent: false };
   }
 
   const mover = node.currentTurn;
@@ -225,17 +329,52 @@ function negamax(
     const move = legalMoves[i];
     const next = applySearchMove(node, move);
     if (findWinningLine(next.board, mover) !== null) {
-      return WIN_BASE - (ply + 1);
+      return { score: WIN_BASE - (ply + 1), pathDependent: false };
     }
   }
 
   if (depth <= 0) {
-    return evaluateStatic(node);
+    return { score: evaluateStatic(node), pathDependent: false };
+  }
+
+  const stateHash = useCycleDetection
+    ? getStateHash(
+        node.board,
+        node.currentTurn,
+        node.xHasSwap,
+        node.oHasSwap,
+        node.movementMode,
+        node.xQueue,
+        node.oQueue,
+      )
+    : '';
+  const hasPriorRepetition = useCycleDetection && (repMap.get(stateHash) ?? 0) > 0;
+  const ttKey = tt && !hasPriorRepetition ? getTTKey(node) : '';
+  const origAlpha = alpha;
+  let curAlpha = alpha;
+  let curBeta = beta;
+
+  if (tt && ttKey !== '') {
+    const cached = tt.get(ttKey);
+    if (cached && cached.depth >= depth) {
+      const restored = fromTTScore(cached.score, ply);
+      if (cached.flag === 'EXACT') {
+        return { score: restored, pathDependent: false };
+      }
+      if (cached.flag === 'LOWER' && restored > curAlpha) {
+        curAlpha = restored;
+      } else if (cached.flag === 'UPPER' && restored < curBeta) {
+        curBeta = restored;
+      }
+      if (curAlpha >= curBeta) {
+        return { score: restored, pathDependent: false };
+      }
+    }
   }
 
   const ordered = orderMoves(node, legalMoves);
   let best = -Infinity;
-  let curAlpha = alpha;
+  let pathDependent = hasPriorRepetition;
 
   for (let i = 0; i < ordered.length; i++) {
     const next = applySearchMove(node, ordered[i]);
@@ -243,20 +382,33 @@ function negamax(
     // Check if opponent is left with zero legal moves.
     const oppMoves = generateSearchMoves(next);
     if (oppMoves.length === 0) {
-      return WIN_BASE - (ply + 1);
+      return { score: WIN_BASE - (ply + 1), pathDependent: false };
     }
 
     let score: number;
     if (useCycleDetection) {
-      const hash = getStateHash(next.board, next.currentTurn, next.xHasSwap, next.oHasSwap);
+      const hash = getStateHash(
+        next.board,
+        next.currentTurn,
+        next.xHasSwap,
+        next.oHasSwap,
+        next.movementMode,
+        next.xQueue,
+        next.oQueue,
+      );
       const nextCount = (repMap.get(hash) ?? 0) + 1;
 
       if (nextCount >= 3) {
         // Threefold repetition draw.
         score = 0;
+        pathDependent = true;
       } else {
         repMap.set(hash, nextCount);
-        score = -negamax(next, depth - 1, -beta, -curAlpha, ply + 1, repMap, true);
+        const child = negamax(next, depth - 1, -curBeta, -curAlpha, ply + 1, repMap, tt, true);
+        score = -child.score;
+        if (child.pathDependent) {
+          pathDependent = true;
+        }
         if (nextCount === 1) {
           repMap.delete(hash);
         } else {
@@ -264,7 +416,8 @@ function negamax(
         }
       }
     } else {
-      score = -negamax(next, depth - 1, -beta, -curAlpha, ply + 1, repMap, false);
+      const child = negamax(next, depth - 1, -curBeta, -curAlpha, ply + 1, repMap, tt, false);
+      score = -child.score;
     }
 
     if (score > best) {
@@ -273,12 +426,26 @@ function negamax(
     if (score > curAlpha) {
       curAlpha = score;
     }
-    if (curAlpha >= beta) {
+    if (curAlpha >= curBeta) {
       break;
     }
   }
 
-  return best;
+  if (tt && ttKey !== '' && !pathDependent) {
+    let flag: TTFlag = 'EXACT';
+    if (best <= origAlpha) {
+      flag = 'UPPER';
+    } else if (best >= curBeta) {
+      flag = 'LOWER';
+    }
+    tt.set(ttKey, {
+      depth,
+      score: toTTScore(best, ply),
+      flag,
+    });
+  }
+
+  return { score: best, pathDependent };
 }
 
 function buildRepetitionMap(state: GameState): Map<string, number> {
@@ -301,6 +468,7 @@ function scoreRootMoves(
   const node = toSearchNode(state);
   const legalMoves = getLegalMoves(state);
   const repMap = useCycleDetection ? buildRepetitionMap(state) : new Map<string, number>();
+  const tt = new Map<string, TTEntry>();
   const mover = node.currentTurn;
   const results: Array<{ move: Move; score: number }> = [];
 
@@ -320,7 +488,15 @@ function scoreRootMoves(
 
     let score: number;
     if (useCycleDetection) {
-      const hash = getStateHash(next.board, next.currentTurn, next.xHasSwap, next.oHasSwap);
+      const hash = getStateHash(
+        next.board,
+        next.currentTurn,
+        next.xHasSwap,
+        next.oHasSwap,
+        next.movementMode,
+        next.xQueue,
+        next.oQueue,
+      );
       const nextCount = (repMap.get(hash) ?? 0) + 1;
 
       if (nextCount >= 3) {
@@ -329,7 +505,7 @@ function scoreRootMoves(
         score = -evaluateStatic(next);
       } else {
         repMap.set(hash, nextCount);
-        score = -negamax(next, depth - 1, -1000, 1000, 1, repMap, true);
+        score = -negamax(next, depth - 1, -1000, 1000, 1, repMap, tt, true).score;
         if (nextCount === 1) {
           repMap.delete(hash);
         } else {
@@ -339,7 +515,7 @@ function scoreRootMoves(
     } else if (depth <= 1) {
       score = -evaluateStatic(next);
     } else {
-      score = -negamax(next, depth - 1, -1000, 1000, 1, repMap, false);
+      score = -negamax(next, depth - 1, -1000, 1000, 1, repMap, tt, false).score;
     }
 
     results.push({ move, score });
@@ -428,10 +604,24 @@ export function getMediumMove(state: GameState): Move {
   return pickRandom(topMoves);
 }
 
-const TUFF_DEPTH = 5;
+export function getTuffDepth(state: GameState): number {
+  if (state.movementMode === 'free') {
+    return FREE_TUFF_DEPTH;
+  }
+
+  if (getPhase(state) === 'placement') {
+    const remaining = state.xPiecesToPlace + state.oPiecesToPlace;
+    if (remaining >= 5) return 6;
+    if (remaining >= 3) return 7;
+    return 9;
+  }
+
+  const hasAnySwap = state.swapMode && (state.xHasSwap || state.oHasSwap);
+  return hasAnySwap ? 10 : 12;
+}
 
 export function getTuffMove(state: GameState): Move {
-  const scored = scoreRootMoves(state, TUFF_DEPTH);
+  const scored = scoreRootMoves(state, getTuffDepth(state));
   if (scored.length === 0) {
     throw new Error('No legal moves available.');
   }
@@ -491,7 +681,11 @@ function classifyMoveGrade(chosenScore: number, bestScore: number): { grade: Mov
 }
 
 export function evaluateMoveQuality(stateBeforeMove: GameState, chosenMove: Move): MoveEvaluation {
-  const scored = scoreRootMoves(stateBeforeMove, TUFF_DEPTH);
+  const evalDepth =
+    stateBeforeMove.movementMode === 'fifo'
+      ? Math.min(getTuffDepth(stateBeforeMove), 10)
+      : FREE_TUFF_DEPTH;
+  const scored = scoreRootMoves(stateBeforeMove, evalDepth);
   let bestScore = -Infinity;
   let chosenScore = -Infinity;
 

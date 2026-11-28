@@ -3,6 +3,7 @@ export type CellValue = Player | null;
 export type Board = CellValue[];
 export type Phase = 'placement' | 'movement';
 export type GameMode = 'bot' | 'human';
+export type MovementMode = 'free' | 'fifo';
 export type Difficulty = 'Easy' | 'Medium' | 'Tuff';
 
 export type Move =
@@ -46,8 +47,11 @@ export interface TiebreakerResult {
 export interface GameState {
   board: Board;
   currentTurn: Player;
+  movementMode: MovementMode;
   xPiecesToPlace: number;
   oPiecesToPlace: number;
+  xQueue: number[];
+  oQueue: number[];
   moveCount: number;
   swapMode: boolean;
   xHasSwap: boolean;

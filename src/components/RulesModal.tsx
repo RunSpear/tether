@@ -57,12 +57,21 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
 
           <section>
             <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] dark:text-[#A3A096] mb-1">
-              2. Free Movement (Phase 2)
+              2. Movement: Free vs. FIFO (Phase 2)
             </h3>
             <p>
-              Once all 6 pieces are placed, move any of your 3 pieces to{' '}
-              <strong>any empty square</strong> on the board. Form 3-in-a-row to win.
+              Once all 6 pieces are placed, move to <strong>any empty square</strong> on the board
+              to form 3-in-a-row:
             </p>
+            <ul className="mt-1.5 list-disc pl-4 space-y-1">
+              <li>
+                <strong>Free:</strong> Move any of your 3 pieces to any empty square.
+              </li>
+              <li>
+                <strong>FIFO:</strong> You may only move your <strong>oldest piece</strong>{' '}
+                (marked with a dashed ring), which then becomes your newest piece.
+              </li>
+            </ul>
           </section>
 
           <section>
@@ -71,9 +80,9 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
             </h3>
             <p>
               When Swap Mode is active, each player receives <strong>1 Swap Token</strong> usable
-              only in Phase 2. Toggle Swap on, select your piece, and tap any opponent piece to
-              trade places. <strong>Illegal Swap:</strong> Swaps cannot directly win the game for
-              either player.
+              only in Phase 2. Toggle Swap on, select any of your pieces, and tap any opponent
+              piece to trade places (preserving piece age in FIFO). <strong>Illegal Swap:</strong>{' '}
+              Swaps cannot directly win the game for either player.
             </p>
           </section>
 
