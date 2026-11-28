@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/bot/minimax.ts","./src/components/Board.tsx","./src/components/Header.tsx","./src/components/MatchModal.tsx","./src/components/PieceTray.tsx","./src/components/RulesModal.tsx","./src/engine/rules.ts","./src/engine/types.ts","./src/engine/__tests__/game.test.ts"],"version":"5.7.3"}

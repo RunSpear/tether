@@ -1,0 +1,296 @@
+import { describe, expect, it } from 'vitest';
+import {
+  evaluateMoveQuality,
+  getBotMove,
+  getEasyMove,
+  getMediumMove,
+  getTuffMove,
+} from '../../bot/minimax';
+import {
+  ADJACENCY,
+  applyMove,
+  createInitialState,
+  createInitialStats,
+  getLegalMoves,
+  getLegalSlidesForPiece,
+  getLegalSwapsForPiece,
+  getPhase,
+  getStateHash,
+  isLegalSwap,
+  recordEvaluation,
+  resolveTiebreaker,
+} from '../rules';
+import type { Board, GameState } from '../types';
+
+function makeMovementState(overrides: Partial<GameState> = {}): GameState {
+  return {
+    board: ['X', 'O', null, null, 'X', 'O', 'X', null, 'O'],
+    currentTurn: 'X',
+    xPiecesToPlace: 0,
+    oPiecesToPlace: 0,
+    moveCount: 6,
+    swapMode: false,
+    xHasSwap: false,
+    oHasSwap: false,
+    repetitionCounts: {},
+    currentStateRepetition: 0,
+    lastMove: null,
+    status: { state: 'playing' },
+    ...overrides,
+  };
+}
+
+describe('Tether Game Engine', () => {
+  it('enforces Turn 1 center restriction for X and allows center for O on Turn 2', () => {
+    const initial = createInitialState(false);
+    const turn1Moves = getLegalMoves(initial);
+    expect(turn1Moves).toHaveLength(8);
+    expect(turn1Moves.some((m) => m.type === 'place' && m.to === 4)).toBe(false);
+    expect(() => applyMove(initial, { type: 'place', to: 4 })).toThrow();
+
+    const afterX = applyMove(initial, { type: 'place', to: 0 });
+    const turn2Moves = getLegalMoves(afterX);
+    expect(turn2Moves).toHaveLength(8);
+    expect(turn2Moves.some((m) => m.type === 'place' && m.to === 4)).toBe(true);
+  });
+
+  it('uses exact Tapatan adjacency topology and rejects non-center diagonals', () => {
+    expect(ADJACENCY[4]).toEqual([0, 1, 2, 3, 5, 6, 7, 8]);
+    expect(ADJACENCY[1]).toEqual([0, 2, 4]);
+    expect(ADJACENCY[3]).toEqual([0, 6, 4]);
+
+    const state = makeMovementState({
+      board: ['O', 'X', 'O', null, 'O', null, 'X', null, 'X'],
+      currentTurn: 'X',
+    });
+
+    // Piece at index 1 can slide only to adjacent empty cells (none here; 0,2,4 are O).
+    expect(getLegalSlidesForPiece(state, 1)).toEqual([]);
+    // Specifically cannot slide diagonally from 1 to empty 3.
+    expect(() => applyMove(state, { type: 'slide', from: 1, to: 3 })).toThrow();
+  });
+
+  it('detects immediate 3-in-a-row win during Phase 1 and transitions to Phase 2 after 6 pieces', () => {
+    let state = createInitialState(false);
+    state = applyMove(state, { type: 'place', to: 0 }); // X
+    state = applyMove(state, { type: 'place', to: 3 }); // O
+    state = applyMove(state, { type: 'place', to: 1 }); // X
+    state = applyMove(state, { type: 'place', to: 5 }); // O
+    state = applyMove(state, { type: 'place', to: 2 }); // X completes top row
+
+    expect(state.status).toEqual({
+      state: 'won',
+      winner: 'X',
+      reason: 'three-in-a-row',
+      winningLine: [0, 1, 2],
+    });
+
+    let phase2 = createInitialState(false);
+    const placements = [0, 4, 1, 2, 7, 3]; // X: 0,1,7; O: 4,2,3 (no 3-in-a-row)
+    for (const to of placements) {
+      phase2 = applyMove(phase2, { type: 'place', to });
+    }
+    expect(getPhase(phase2)).toBe('movement');
+    expect(phase2.xPiecesToPlace).toBe(0);
+    expect(phase2.oPiecesToPlace).toBe(0);
+    expect(phase2.status.state).toBe('playing');
+  });
+
+  it('awards immediate win when opponent has zero legal moves in Phase 2', () => {
+    // X pieces at 0, 1 (adjacent empty cells: 2, 3, 4).
+    // O slides 7 -> 4 to occupy 4 alongside 2 and 3, leaving X with 0 legal moves and no 3-in-a-row.
+    const state = makeMovementState({
+      board: ['X', 'X', 'O', 'O', null, null, null, 'O', null],
+      currentTurn: 'O',
+    });
+
+    const next = applyMove(state, { type: 'slide', from: 7, to: 4 });
+    expect(next.status).toEqual({
+      state: 'won',
+      winner: 'O',
+      reason: 'no-legal-moves',
+      winningLine: null,
+    });
+  });
+
+  it('handles Swap Mode rules and filters out illegal swaps completing opponent 3-in-a-row', () => {
+    // Swap disallowed in Phase 1.
+    const phase1 = createInitialState(true);
+    expect(getLegalMoves(phase1).every((m) => m.type === 'place')).toBe(true);
+
+    // Board where X at 0 is adjacent to O at 3, and O also occupies 1 and 2.
+    // Swapping X(0) <-> O(3) would put O at 0, completing O's [0,1,2] line -> illegal!
+    const illegalSwapState = makeMovementState({
+      board: ['X', 'O', 'O', 'O', 'X', 'X', null, null, null],
+      currentTurn: 'X',
+      swapMode: true,
+      xHasSwap: true,
+      oHasSwap: true,
+    });
+
+    expect(isLegalSwap(illegalSwapState.board, 'X', 0, 3)).toBe(false);
+    expect(getLegalSwapsForPiece(illegalSwapState, 0)).not.toContain(3);
+    expect(() =>
+      applyMove(illegalSwapState, { type: 'swap', from: 0, to: 3 }),
+    ).toThrow();
+
+    // Legal swap that completes X's own 3-in-a-row and consumes Swap Token.
+    const winningSwapState = makeMovementState({
+      board: ['O', 'X', 'X', null, 'X', null, 'O', null, 'O'],
+      currentTurn: 'X',
+      swapMode: true,
+      xHasSwap: true,
+      oHasSwap: true,
+    });
+    expect(isLegalSwap(winningSwapState.board, 'X', 4, 0)).toBe(true);
+    const won = applyMove(winningSwapState, { type: 'swap', from: 4, to: 0 });
+    expect(won.xHasSwap).toBe(false);
+    expect(won.status).toEqual({
+      state: 'won',
+      winner: 'X',
+      reason: 'three-in-a-row',
+      winningLine: [0, 1, 2],
+    });
+  });
+
+  it('builds exact canonical hashes and triggers Threefold Repetition Draw on 3rd occurrence', () => {
+    const hash = getStateHash(
+      ['X', null, 'O', null, 'O', null, 'X', null, null],
+      'X',
+      true,
+      false,
+    );
+    expect(hash).toBe('X.O.O.X..|X|true|false');
+
+    let state = makeMovementState({
+      board: ['X', null, 'O', null, 'X', null, 'X', 'O', 'O'],
+      currentTurn: 'X',
+    });
+
+    // Bounce X(0->1->0) and O(2->5->2) repeatedly without winning.
+    // Start hash isn't counted until moved into; repeat the cycle to reach 2 then 3.
+    const cycle = () => {
+      state = applyMove(state, { type: 'slide', from: 0, to: 1 });
+      state = applyMove(state, { type: 'slide', from: 2, to: 5 });
+      state = applyMove(state, { type: 'slide', from: 1, to: 0 });
+      state = applyMove(state, { type: 'slide', from: 5, to: 2 });
+    };
+
+    cycle();
+    expect(state.currentStateRepetition).toBe(1);
+    expect(state.status.state).toBe('playing');
+
+    cycle();
+    expect(state.currentStateRepetition).toBe(2);
+    expect(state.status.state).toBe('playing');
+
+    // First move of the 3rd cycle repeats the post-move-1 state for the 3rd time.
+    state = applyMove(state, { type: 'slide', from: 0, to: 1 });
+    expect(state.currentStateRepetition).toBe(3);
+    expect(state.status).toEqual({ state: 'draw-repetition' });
+  });
+});
+
+describe('Bot AI & Tactical Score Evaluator', () => {
+  it('Easy and Medium bots return valid legal moves and Medium takes immediate wins', () => {
+    const initial = createInitialState(false);
+    const easyMove = getEasyMove(initial);
+    expect(easyMove.type).toBe('place');
+    expect(easyMove.to).not.toBe(4);
+
+    const winInOne = makeMovementState({
+      board: ['X', 'X', null, 'O', 'O', 'X', null, 'O', null],
+      currentTurn: 'X',
+    });
+    // X can slide 5 -> 2 to complete [0,1,2].
+    const medMove = getMediumMove(winInOne);
+    expect(medMove).toEqual({ type: 'slide', from: 5, to: 2 });
+  });
+
+  it('Tuff avoids repetition when winning and forces 3x repetition when losing', () => {
+    // 1. Winning position where one move triggers 3x draw and another wins immediately.
+    const winningBoard = ['X', 'X', null, 'O', 'O', 'X', null, 'O', null] as const;
+    // If X slides 5 -> 8, it enters a state already seen twice -> 3x draw!
+    const afterDrawMoveBoard: Board = ['X', 'X', null, 'O', 'O', null, null, 'O', 'X'];
+    const drawHash = getStateHash(afterDrawMoveBoard, 'O', false, false);
+
+    const winOverDrawState = makeMovementState({
+      board: [...winningBoard],
+      currentTurn: 'X',
+      repetitionCounts: { [drawHash]: 2 },
+    });
+
+    const tuffWin = getTuffMove(winOverDrawState);
+    expect(tuffWin).toEqual({ type: 'slide', from: 5, to: 2 });
+
+    // 2. Losing position for X where O threatens unstoppable win next turn,
+    //    except X can force a 3x repetition draw immediately by sliding 0 -> 1.
+    //    Board: X at 0, 3, 6? Wait: O has 4, 5 and can play 2->5 or 1->4; let's make all non-draw moves lose in 1 move!
+    //    O at 4, 7 and O has piece at 2; empty 1 means O slides 2 -> 1 to complete [1,4,7]!
+    //    Wait: X at 0, 3, 8; O at 2, 4, 7. Empty: 1, 5, 6.
+    //    If X slides 0 -> 1, X blocks [1,4,7] OR wait: let's make O threaten TWO wins or make non-draw moves lose in 1 ply:
+    //    O at 4, 5 (needs 3) and O at 7; X at 0, 2, 8. Empty: 1, 3, 6.
+    //    Wait: if X slides 0 -> 3 it blocks 3,4,5, unless X can't reach 3!
+    //    Put X at 1, 2, 8 and O at 4, 5, 6. Empty: 0, 3, 7.
+    //    Wait: X at 1 can only reach 0,2,4 -> cannot reach 3!
+    //    X at 2 can only reach 1,5,4 -> cannot reach 3!
+    //    X at 8 can only reach 5,7,4 -> cannot reach 3!
+    //    And O at 6 can slide 6 -> 3 to win [3,4,5] immediately after ANY X move!
+    //    Let X's move 1 -> 0 create a state seen twice already -> 3x repetition draw!
+    const losingBoard: Board = [null, 'X', 'X', null, 'O', 'O', 'O', null, 'X'];
+    const forcedDrawBoard: Board = ['X', null, 'X', null, 'O', 'O', 'O', null, 'X'];
+    const forcedDrawHash = getStateHash(forcedDrawBoard, 'O', false, false);
+
+    const losingState = makeMovementState({
+      board: losingBoard,
+      currentTurn: 'X',
+      repetitionCounts: { [forcedDrawHash]: 2 },
+    });
+
+    const tuffDrawSave = getTuffMove(losingState);
+    expect(tuffDrawSave).toEqual({ type: 'slide', from: 1, to: 0 });
+  });
+
+  it('Tuff executes rapidly (< 250ms) even in Swap Mode', () => {
+    const swapState = makeMovementState({
+      board: ['X', 'O', null, 'O', 'X', null, null, 'X', 'O'],
+      currentTurn: 'O',
+      swapMode: true,
+      xHasSwap: true,
+      oHasSwap: true,
+    });
+
+    const start = performance.now();
+    const move = getBotMove(swapState, 'Tuff');
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(250);
+    const legal = getLegalMoves(swapState);
+    expect(legal.some((m) => JSON.stringify(m) === JSON.stringify(move))).toBe(true);
+  });
+
+  it('grades moves into Tuff/Solid/Sloppy/Blunder and resolves tiebreakers accurately', () => {
+    // Board where X has a 1-move win (5 -> 2) and a losing move (0 -> 3? No, test a clear blunder vs optimal).
+    const state = makeMovementState({
+      board: ['X', 'X', null, null, 'O', 'X', 'O', null, 'O'],
+      currentTurn: 'X',
+    });
+
+    const optimalEval = evaluateMoveQuality(state, { type: 'slide', from: 5, to: 2 });
+    expect(optimalEval.grade).toBe('Tuff');
+    expect(optimalEval.points).toBe(3);
+
+    // X slides 0 -> 3 (doesn't win, allows O to slide 4 -> 2 or 8 -> 7 to win [6,7,8]!).
+    const blunderEval = evaluateMoveQuality(state, { type: 'slide', from: 0, to: 3 });
+    expect(blunderEval.grade).toBe('Blunder');
+    expect(blunderEval.points).toBe(0);
+
+    let stats = createInitialStats();
+    stats = recordEvaluation(stats, optimalEval);
+    stats = recordEvaluation(stats, { ...blunderEval, player: 'O' });
+    expect(resolveTiebreaker(stats)).toEqual({ winner: 'X', reason: 'tiebreaker' });
+
+    const equalStats = createInitialStats();
+    expect(resolveTiebreaker(equalStats)).toEqual({ winner: null, reason: 'true-draw' });
+  });
+});

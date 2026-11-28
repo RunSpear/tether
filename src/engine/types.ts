@@ -1,0 +1,59 @@
+export type Player = 'X' | 'O';
+export type CellValue = Player | null;
+export type Board = CellValue[];
+export type Phase = 'placement' | 'movement';
+export type GameMode = 'bot' | 'human';
+export type Difficulty = 'Easy' | 'Medium' | 'Tuff';
+
+export type Move =
+  | { type: 'place'; to: number }
+  | { type: 'slide'; from: number; to: number }
+  | { type: 'swap'; from: number; to: number };
+
+export type MoveGrade = 'Tuff' | 'Solid' | 'Sloppy' | 'Blunder';
+
+export interface MoveEvaluation {
+  player: Player;
+  move: Move;
+  grade: MoveGrade;
+  points: number;
+  chosenScore: number;
+  bestScore: number;
+}
+
+export interface PlayerStats {
+  points: number;
+  movesEvaluated: number;
+  maxPoints: number;
+  grades: Record<MoveGrade, number>;
+}
+
+export type GameStatus =
+  | { state: 'playing' }
+  | {
+      state: 'won';
+      winner: Player;
+      reason: 'three-in-a-row' | 'no-legal-moves';
+      winningLine: number[] | null;
+    }
+  | { state: 'draw-repetition' };
+
+export interface TiebreakerResult {
+  winner: Player | null;
+  reason: 'tiebreaker' | 'true-draw';
+}
+
+export interface GameState {
+  board: Board;
+  currentTurn: Player;
+  xPiecesToPlace: number;
+  oPiecesToPlace: number;
+  moveCount: number;
+  swapMode: boolean;
+  xHasSwap: boolean;
+  oHasSwap: boolean;
+  repetitionCounts: Record<string, number>;
+  currentStateRepetition: number;
+  lastMove: Move | null;
+  status: GameStatus;
+}

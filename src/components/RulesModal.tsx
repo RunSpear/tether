@@ -1,0 +1,106 @@
+import { useEffect } from 'react';
+
+interface RulesModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function RulesModal({ isOpen, onClose }: RulesModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1B18]/35 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rules-modal-title"
+    >
+      <div
+        className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-2xl bg-[#F7F6F2] border border-[#D6D3C9] p-5 text-[#1C1B18]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#D6D3C9]">
+          <h2 id="rules-modal-title" className="font-editorial text-xl font-semibold">
+            How to Play Tether
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close rules"
+            className="min-w-[40px] min-h-[40px] rounded-lg border border-[#D6D3C9] hover:bg-[#ECEAE2] text-sm font-semibold flex items-center justify-center cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3.5 text-sm leading-relaxed text-[#1C1B18]">
+          <section>
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+              1. Placement (Phase 1)
+            </h3>
+            <p>
+              Each player has 3 pieces and takes turns placing one on any empty node.{' '}
+              <strong>Turn 1 Restriction:</strong> Player X cannot open on the center node. Forming
+              3-in-a-row wins immediately.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+              2. Sliding (Phase 2)
+            </h3>
+            <p>
+              Once all 6 pieces are placed, slide one of your pieces along a connecting line to an{' '}
+              <strong>adjacent empty node</strong>. Center connects to all 8 nodes; outer nodes
+              connect orthogonally and through the center. No jumping or capturing. If you have zero
+              legal moves on your turn, you lose immediately.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+              3. Swap Mode (Optional)
+            </h3>
+            <p>
+              When Swap Mode is active, each player receives <strong>1 Swap Token</strong> usable
+              only in Phase 2. Toggle Swap on, select your piece, and tap an adjacent opponent piece
+              to trade places. <strong>Illegal Swap:</strong> You cannot make a swap that completes
+              your opponent&apos;s 3-in-a-row.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+              4. 3× Repetition &amp; Tactical Tiebreaker
+            </h3>
+            <p>
+              Repeating the exact same board state, turn, and swap tokens three times triggers a{' '}
+              <strong>Threefold Repetition Draw</strong>. Every human move is quietly graded against
+              optimal play (<strong>Tuff +3</strong>, <strong>Solid +2</strong>,{' '}
+              <strong>Sloppy +1</strong>, <strong>Blunder 0</strong>). On a repetition draw, the
+              higher Tactical Score wins the tiebreaker.
+            </p>
+          </section>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-5 w-full min-h-[48px] rounded-xl bg-[#1C1B18] text-[#F7F6F2] text-sm font-medium hover:opacity-90 transition-opacity duration-150 ease-out cursor-pointer"
+        >
+          Back to Board
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,369 @@
+import type {
+  Board,
+  GameState,
+  Move,
+  MoveEvaluation,
+  Phase,
+  Player,
+  PlayerStats,
+  TiebreakerResult,
+} from './types';
+
+export const ADJACENCY: Record<number, readonly number[]> = {
+  0: [1, 3, 4],
+  1: [0, 2, 4],
+  2: [1, 5, 4],
+  3: [0, 6, 4],
+  4: [0, 1, 2, 3, 5, 6, 7, 8],
+  5: [2, 8, 4],
+  6: [3, 7, 4],
+  7: [6, 8, 4],
+  8: [5, 7, 4],
+};
+
+export const WIN_LINES: readonly (readonly [number, number, number])[] = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8],
+  [0, 4, 8],
+  [2, 4, 6],
+];
+
+export function getOpponent(player: Player): Player {
+  return player === 'X' ? 'O' : 'X';
+}
+
+export function getPhase(state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPlace'>): Phase {
+  return state.xPiecesToPlace > 0 || state.oPiecesToPlace > 0 ? 'placement' : 'movement';
+}
+
+export function boardToString(board: Board): string {
+  let out = '';
+  for (let i = 0; i < 9; i++) {
+    const cell = board[i];
+    out += cell === 'X' ? 'X' : cell === 'O' ? 'O' : '.';
+  }
+  return out;
+}
+
+export function getStateHash(
+  board: Board,
+  currentTurn: Player,
+  xHasSwap: boolean,
+  oHasSwap: boolean,
+): string {
+  return `${boardToString(board)}|${currentTurn}|${xHasSwap}|${oHasSwap}`;
+}
+
+export function findWinningLine(board: Board, player: Player): number[] | null {
+  for (let i = 0; i < WIN_LINES.length; i++) {
+    const [a, b, c] = WIN_LINES[i];
+    if (board[a] === player && board[b] === player && board[c] === player) {
+      return [a, b, c];
+    }
+  }
+  return null;
+}
+
+export function createInitialState(swapMode: boolean): GameState {
+  return {
+    board: Array(9).fill(null),
+    currentTurn: 'X',
+    xPiecesToPlace: 3,
+    oPiecesToPlace: 3,
+    moveCount: 0,
+    swapMode,
+    xHasSwap: swapMode,
+    oHasSwap: swapMode,
+    repetitionCounts: {},
+    currentStateRepetition: 0,
+    lastMove: null,
+    status: { state: 'playing' },
+  };
+}
+
+export function isLegalSwap(board: Board, player: Player, from: number, to: number): boolean {
+  const opponent = getOpponent(player);
+  if (board[from] !== player || board[to] !== opponent) {
+    return false;
+  }
+  if (!ADJACENCY[from]?.includes(to)) {
+    return false;
+  }
+  const swapped = board.slice();
+  swapped[from] = opponent;
+  swapped[to] = player;
+  // Any swap that completes the opponent's 3-in-a-row is strictly illegal.
+  return findWinningLine(swapped, opponent) === null;
+}
+
+export function getLegalMoves(state: GameState): Move[] {
+  if (state.status.state !== 'playing') {
+    return [];
+  }
+
+  const moves: Move[] = [];
+  const { board, currentTurn, moveCount } = state;
+
+  if (getPhase(state) === 'placement') {
+    for (let i = 0; i < 9; i++) {
+      if (board[i] === null) {
+        // Turn 1 restriction: Player X cannot place on center cell (index 4).
+        if (moveCount === 0 && i === 4) {
+          continue;
+        }
+        moves.push({ type: 'place', to: i });
+      }
+    }
+    return moves;
+  }
+
+  for (let from = 0; from < 9; from++) {
+    if (board[from] !== currentTurn) continue;
+    const neighbors = ADJACENCY[from];
+    for (let j = 0; j < neighbors.length; j++) {
+      const to = neighbors[j];
+      if (board[to] === null) {
+        moves.push({ type: 'slide', from, to });
+      }
+    }
+  }
+
+  const hasSwap = state.swapMode && (currentTurn === 'X' ? state.xHasSwap : state.oHasSwap);
+  if (hasSwap) {
+    for (let from = 0; from < 9; from++) {
+      if (board[from] !== currentTurn) continue;
+      const neighbors = ADJACENCY[from];
+      for (let j = 0; j < neighbors.length; j++) {
+        const to = neighbors[j];
+        if (isLegalSwap(board, currentTurn, from, to)) {
+          moves.push({ type: 'swap', from, to });
+        }
+      }
+    }
+  }
+
+  return moves;
+}
+
+export function getLegalSlidesForPiece(state: GameState, from: number): number[] {
+  if (state.status.state !== 'playing' || getPhase(state) !== 'movement') {
+    return [];
+  }
+  if (state.board[from] !== state.currentTurn) {
+    return [];
+  }
+  return ADJACENCY[from].filter((to) => state.board[to] === null);
+}
+
+export function getLegalSwapsForPiece(state: GameState, from: number): number[] {
+  if (state.status.state !== 'playing' || getPhase(state) !== 'movement' || !state.swapMode) {
+    return [];
+  }
+  const hasSwap = state.currentTurn === 'X' ? state.xHasSwap : state.oHasSwap;
+  if (!hasSwap || state.board[from] !== state.currentTurn) {
+    return [];
+  }
+  return ADJACENCY[from].filter((to) => isLegalSwap(state.board, state.currentTurn, from, to));
+}
+
+export function movesEqual(a: Move, b: Move): boolean {
+  if (a.type !== b.type || a.to !== b.to) return false;
+  if (a.type === 'place' && b.type === 'place') return true;
+  if (a.type !== 'place' && b.type !== 'place') return a.from === b.from;
+  return false;
+}
+
+export function applyMove(state: GameState, move: Move): GameState {
+  if (state.status.state !== 'playing') {
+    throw new Error('Cannot apply move to a finished game.');
+  }
+
+  const mover = state.currentTurn;
+  const opponent = getOpponent(mover);
+  const phase = getPhase(state);
+  const nextBoard = state.board.slice();
+
+  let nextXPieces = state.xPiecesToPlace;
+  let nextOPieces = state.oPiecesToPlace;
+  let nextXHasSwap = state.xHasSwap;
+  let nextOHasSwap = state.oHasSwap;
+
+  if (move.type === 'place') {
+    if (phase !== 'placement') {
+      throw new Error('Cannot place piece during movement phase.');
+    }
+    if (state.moveCount === 0 && move.to === 4) {
+      throw new Error('Turn 1 restriction: cannot place on center cell.');
+    }
+    if (nextBoard[move.to] !== null) {
+      throw new Error('Target cell is already occupied.');
+    }
+    nextBoard[move.to] = mover;
+    if (mover === 'X') {
+      nextXPieces -= 1;
+    } else {
+      nextOPieces -= 1;
+    }
+  } else if (move.type === 'slide') {
+    if (phase !== 'movement') {
+      throw new Error('Cannot slide piece during placement phase.');
+    }
+    if (nextBoard[move.from] !== mover || nextBoard[move.to] !== null) {
+      throw new Error('Invalid slide source or target.');
+    }
+    if (!ADJACENCY[move.from]?.includes(move.to)) {
+      throw new Error('Slide target is not adjacent.');
+    }
+    nextBoard[move.from] = null;
+    nextBoard[move.to] = mover;
+  } else {
+    if (phase !== 'movement' || !state.swapMode) {
+      throw new Error('Swap is only legal during movement phase in Swap Mode.');
+    }
+    const moverHasSwap = mover === 'X' ? state.xHasSwap : state.oHasSwap;
+    if (!moverHasSwap) {
+      throw new Error('Player has no remaining Swap Token.');
+    }
+    if (!isLegalSwap(state.board, mover, move.from, move.to)) {
+      throw new Error('Illegal swap move.');
+    }
+    nextBoard[move.from] = opponent;
+    nextBoard[move.to] = mover;
+    if (mover === 'X') {
+      nextXHasSwap = false;
+    } else {
+      nextOHasSwap = false;
+    }
+  }
+
+  const nextMoveCount = state.moveCount + 1;
+  const winningLine = findWinningLine(nextBoard, mover);
+  if (winningLine) {
+    return {
+      board: nextBoard,
+      currentTurn: opponent,
+      xPiecesToPlace: nextXPieces,
+      oPiecesToPlace: nextOPieces,
+      moveCount: nextMoveCount,
+      swapMode: state.swapMode,
+      xHasSwap: nextXHasSwap,
+      oHasSwap: nextOHasSwap,
+      repetitionCounts: { ...state.repetitionCounts },
+      currentStateRepetition: 0,
+      lastMove: move,
+      status: {
+        state: 'won',
+        winner: mover,
+        reason: 'three-in-a-row',
+        winningLine,
+      },
+    };
+  }
+
+  const draftForOpponentCheck: GameState = {
+    board: nextBoard,
+    currentTurn: opponent,
+    xPiecesToPlace: nextXPieces,
+    oPiecesToPlace: nextOPieces,
+    moveCount: nextMoveCount,
+    swapMode: state.swapMode,
+    xHasSwap: nextXHasSwap,
+    oHasSwap: nextOHasSwap,
+    repetitionCounts: state.repetitionCounts,
+    currentStateRepetition: 0,
+    lastMove: move,
+    status: { state: 'playing' },
+  };
+
+  if (getLegalMoves(draftForOpponentCheck).length === 0) {
+    return {
+      ...draftForOpponentCheck,
+      repetitionCounts: { ...state.repetitionCounts },
+      status: {
+        state: 'won',
+        winner: mover,
+        reason: 'no-legal-moves',
+        winningLine: null,
+      },
+    };
+  }
+
+  const hash = getStateHash(nextBoard, opponent, nextXHasSwap, nextOHasSwap);
+  const nextRepetitionCounts = { ...state.repetitionCounts };
+  const nextCount = (nextRepetitionCounts[hash] ?? 0) + 1;
+  nextRepetitionCounts[hash] = nextCount;
+
+  return {
+    board: nextBoard,
+    currentTurn: opponent,
+    xPiecesToPlace: nextXPieces,
+    oPiecesToPlace: nextOPieces,
+    moveCount: nextMoveCount,
+    swapMode: state.swapMode,
+    xHasSwap: nextXHasSwap,
+    oHasSwap: nextOHasSwap,
+    repetitionCounts: nextRepetitionCounts,
+    currentStateRepetition: nextCount,
+    lastMove: move,
+    status: nextCount >= 3 ? { state: 'draw-repetition' } : { state: 'playing' },
+  };
+}
+
+export function createEmptyPlayerStats(): PlayerStats {
+  return {
+    points: 0,
+    movesEvaluated: 0,
+    maxPoints: 0,
+    grades: {
+      Tuff: 0,
+      Solid: 0,
+      Sloppy: 0,
+      Blunder: 0,
+    },
+  };
+}
+
+export function createInitialStats(): Record<Player, PlayerStats> {
+  return {
+    X: createEmptyPlayerStats(),
+    O: createEmptyPlayerStats(),
+  };
+}
+
+export function recordEvaluation(
+  stats: Record<Player, PlayerStats>,
+  evaluation: MoveEvaluation,
+): Record<Player, PlayerStats> {
+  const prev = stats[evaluation.player];
+  return {
+    ...stats,
+    [evaluation.player]: {
+      points: prev.points + evaluation.points,
+      movesEvaluated: prev.movesEvaluated + 1,
+      maxPoints: prev.maxPoints + 3,
+      grades: {
+        ...prev.grades,
+        [evaluation.grade]: prev.grades[evaluation.grade] + 1,
+      },
+    },
+  };
+}
+
+export function getAccuracyPercent(playerStats: PlayerStats): number {
+  if (playerStats.maxPoints === 0) return 100;
+  return Math.round((playerStats.points / playerStats.maxPoints) * 100);
+}
+
+export function resolveTiebreaker(stats: Record<Player, PlayerStats>): TiebreakerResult {
+  if (stats.X.points > stats.O.points) {
+    return { winner: 'X', reason: 'tiebreaker' };
+  }
+  if (stats.O.points > stats.X.points) {
+    return { winner: 'O', reason: 'tiebreaker' };
+  }
+  return { winner: null, reason: 'true-draw' };
+}
