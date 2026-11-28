@@ -1,6 +1,6 @@
 # Tether
 
-A tactical sliding strategy game exploring infinite Tic-Tac-Toe on **3×3** and **4×4** grids with **Free** and **FIFO** movement modes, a client-side Minimax + Transposition Table engine, and an accuracy-based tiebreaker system.
+A tactical sliding strategy game exploring infinite Tic-Tac-Toe on **3×3** and **4×4** grids with **Free** and **FIFO** movement modes, a client-side Minimax + 16-bit Bitboard Web Worker engine, and an accuracy-based tiebreaker system.
 
 **Live Demo:** https://tether-runspear.vercel.app/
 
@@ -27,14 +27,15 @@ Tether splits each match into two distinct phases so the board never fills up in
 
 ## Bot Engine & Tactical Scoring
 
-All bot logic runs locally in the browser with zero external APIs.
+All bot searches and move evaluations run locally inside a dedicated **Web Worker** (`src/bot/botWorker.ts`) with zero external APIs, keeping the main UI thread responsive at all times.
 
 - **Easy:** Plays random legal moves 90% of the time with a 10% chance of blocking immediate 1-move threats.
 - **Medium:** Depth-limited Minimax (depth 2, cycle-forcing disabled) with a 35% chance of picking safe 2nd or 3rd best moves.
-- **Tuff:** Alpha-Beta pruned Minimax backed by a per-search **Transposition Table** (`EXACT` / `LOWER` / `UPPER` bounds), depth-adjusted scoring (preferring faster wins and slower losses), threat-first move ordering, and cycle detection:
+- **Tuff:** Alpha-Beta pruned Minimax backed by Transposition Tables, depth-adjusted scoring (preferring faster wins and slower losses), threat-first move ordering, and cycle detection:
   - **3×3:** Depth 5 in `Free` mode; scales up to depth **12** in `FIFO` Phase 2.
-  - **4×4:** Uses Iterative Deepening with a **300ms** time budget (up to depth **10** in `FIFO`, depth **5** in `Free`) paired with a FIFO-aware heuristic scoring unblocked 3-, 2-, and 1-in-a-row lines plus inner center control.
-- **Tactical Score Tiebreaker:** Every human move is evaluated silently against the Minimax engine and graded (`Tuff +3`, `Solid +2`, `Sloppy +1`, or `Blunder 0`). On `4×4`, move grading uses fast bounded depths (depth 4 in `FIFO`, depth 2 in `Free`). If a match hits a threefold repetition draw, the player with the higher cumulative Tactical Score wins.
+  - **4×4 FIFO:** Iterative Deepening with a **300ms** time budget up to depth **10**, paired with a FIFO-aware heuristic scoring unblocked 3-, 2-, and 1-in-a-row lines plus inner center control.
+  - **4×4 Free:** Powered by a dedicated allocation-free **16-bit Bitboard Engine** (`src/bot/bitboard4x4.ts`) using two 16-bit masks (`xMask`, `oMask`), precomputed `WIN_MASKS`, numeric integer Transposition Table keys, 2-slot Killer Move heuristics, PV/threat/center ordering, and Iterative Deepening up to depth **10** within an **800ms** budget.
+- **Tactical Score Tiebreaker:** Every human move is evaluated silently in the Web Worker against the Minimax engine and graded (`Tuff +3`, `Solid +2`, `Sloppy +1`, or `Blunder 0`). On `4×4`, move grading uses fast bounded depths (depth 4 in `FIFO`, depth 2 in `Free`). If a match hits a threefold repetition draw, the player with the higher cumulative Tactical Score wins.
 
 ---
 
@@ -46,16 +47,18 @@ src/
 │   ├── types.ts              # Core state, grid size, movement mode, queue, and scoring types
 │   ├── rules.ts              # Dynamic 3x3/4x4 rules, FIFO queues, swaps, and state hashing
 │   └── __tests__/
-│       └── game.test.ts      # Vitest suite covering 3x3/4x4, Free/FIFO, swaps, and bot search
+│       └── game.test.ts      # Vitest suite covering 3x3/4x4, Free/FIFO, bitboard, and bot search
 ├── bot/
-│   └── minimax.ts            # Easy, Medium, and Tuff (Alpha-Beta + TT + 4x4 ID) + move grader
+│   ├── bitboard4x4.ts        # Allocation-free 16-bit bitboard engine for 4x4 Free (Tuff)
+│   ├── botWorker.ts          # Module Web Worker for off-thread bot search and move grading
+│   └── minimax.ts            # Easy, Medium, Tuff (Alpha-Beta + TT + 4x4 FIFO ID) & move grader
 ├── components/
 │   ├── Board.tsx             # Responsive 3x3/4x4 grid, FIFO oldest markers, and move cues
 │   ├── PieceTray.tsx         # 3- or 5-slot inventory trays and Swap Token toggle
 │   ├── Header.tsx            # Board size, mode/difficulty/X-O, Free/FIFO, Swap, and theme controls
 │   ├── MatchModal.tsx        # End-game summary and Tactical Score breakdown
 │   └── RulesModal.tsx        # Concise in-game rules reference
-├── App.tsx                   # Game loop, state orchestration, and bot turn scheduling
+├── App.tsx                   # Game loop, worker orchestration, and state management
 └── index.css                 # WCAG-compliant Light and Matte Dark design tokens
 ```
 
@@ -64,6 +67,7 @@ src/
 ## Tech Stack
 
 - **Frontend:** React, TypeScript, Tailwind CSS v4
+- **Concurrency:** Module Web Workers
 - **Build & Test:** Vite, Vitest
 - **Deployment:** Vercel
 
