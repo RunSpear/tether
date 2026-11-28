@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { WorkerRequest, WorkerResponse } from './bot/botWorker';
 import { evaluateMoveQuality, getBotMove } from './bot/minimax';
 import { Board } from './components/Board';
 import { Header, type Theme } from './components/Header';
@@ -37,7 +38,14 @@ interface PendingEval {
   move: Move;
 }
 
-const BOT_DELAY_MS = 360;
+interface PendingBotRequest {
+  requestId: number;
+  matchId: number;
+  state: GameState;
+  startedAt: number;
+}
+
+const BOT_MIN_PACING_MS = 320;
 const THEME_STORAGE_KEY = 'tether-theme';
 
 function getInitialTheme(): Theme {
@@ -76,9 +84,19 @@ export function App() {
   const [isRulesOpen, setIsRulesOpen] = useState<boolean>(false);
   const [isMatchModalOpen, setIsMatchModalOpen] = useState<boolean>(false);
 
+  const workerRef = useRef<Worker | null>(null);
   const matchIdRef = useRef<number>(1);
-  const pendingEvalsRef = useRef<PendingEval[]>([]);
-  const evalTimerRef = useRef<number | null>(null);
+  const botRequestIdRef = useRef<number>(0);
+  const evalRequestIdRef = useRef<number>(0);
+  const pendingBotReqRef = useRef<PendingBotRequest | null>(null);
+  const pendingEvalsRef = useRef<Map<number, PendingEval>>(new Map());
+  const botTimerRef = useRef<number | null>(null);
+  const fallbackEvalTimerRef = useRef<number | null>(null);
+
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const humanPlayerRef = useRef(humanPlayer);
+  humanPlayerRef.current = humanPlayer;
 
   const phase = getPhase(gameState);
   const isFinished = gameState.status.state !== 'playing';
@@ -98,49 +116,61 @@ export function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const clearPendingEvaluations = useCallback(() => {
-    if (evalTimerRef.current !== null) {
-      window.clearTimeout(evalTimerRef.current);
-      evalTimerRef.current = null;
+  const clearPendingWork = useCallback(() => {
+    if (botTimerRef.current !== null) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
     }
-    pendingEvalsRef.current = [];
+    if (fallbackEvalTimerRef.current !== null) {
+      window.clearTimeout(fallbackEvalTimerRef.current);
+      fallbackEvalTimerRef.current = null;
+    }
+    pendingBotReqRef.current = null;
+    pendingEvalsRef.current.clear();
   }, []);
 
-  const drainEvaluationsSync = useCallback(
-    (targetMatchId: number) => {
-      if (evalTimerRef.current !== null) {
-        window.clearTimeout(evalTimerRef.current);
-        evalTimerRef.current = null;
+  const applyEvaluationResult = useCallback((evaluation: MoveEvaluation) => {
+    setStats((prev) => recordEvaluation(prev, evaluation));
+    if (modeRef.current === 'human' || evaluation.player === humanPlayerRef.current) {
+      setLastHumanEval(evaluation);
+    }
+  }, []);
+
+  const drainEvaluationsSync = useCallback((targetMatchId: number) => {
+    if (fallbackEvalTimerRef.current !== null) {
+      window.clearTimeout(fallbackEvalTimerRef.current);
+      fallbackEvalTimerRef.current = null;
+    }
+    const items = Array.from(pendingEvalsRef.current.values()).filter(
+      (item) => item.matchId === targetMatchId,
+    );
+    pendingEvalsRef.current.clear();
+    if (items.length === 0) return;
+
+    const evals = items.map((item) => evaluateMoveQuality(item.stateBeforeMove, item.move));
+    if (matchIdRef.current !== targetMatchId) return;
+
+    setStats((prev) => {
+      let updated = prev;
+      for (let i = 0; i < evals.length; i++) {
+        updated = recordEvaluation(updated, evals[i]);
       }
-      const items = pendingEvalsRef.current.filter((item) => item.matchId === targetMatchId);
-      pendingEvalsRef.current = [];
-      if (items.length === 0) return;
+      return updated;
+    });
 
-      const evals = items.map((item) => evaluateMoveQuality(item.stateBeforeMove, item.move));
-      if (matchIdRef.current !== targetMatchId) return;
-
-      setStats((prev) => {
-        let updated = prev;
-        for (let i = 0; i < evals.length; i++) {
-          updated = recordEvaluation(updated, evals[i]);
-        }
-        return updated;
-      });
-
-      const latestHuman = [...evals]
-        .reverse()
-        .find((ev) => mode === 'human' || ev.player === humanPlayer);
-      if (latestHuman) {
-        setLastHumanEval(latestHuman);
-      }
-    },
-    [humanPlayer, mode],
-  );
+    const latestHuman = [...evals]
+      .reverse()
+      .find((ev) => modeRef.current === 'human' || ev.player === humanPlayerRef.current);
+    if (latestHuman) {
+      setLastHumanEval(latestHuman);
+    }
+  }, []);
 
   const scheduleEvaluation = useCallback(
     (stateBeforeMove: GameState, move: Move, isTerminal: boolean) => {
       const currentMatchId = matchIdRef.current;
-      pendingEvalsRef.current.push({
+      const reqId = ++evalRequestIdRef.current;
+      pendingEvalsRef.current.set(reqId, {
         matchId: currentMatchId,
         stateBeforeMove,
         move,
@@ -151,31 +181,113 @@ export function App() {
         return;
       }
 
-      if (evalTimerRef.current === null) {
-        evalTimerRef.current = window.setTimeout(() => {
-          evalTimerRef.current = null;
-          const nextItem = pendingEvalsRef.current.shift();
-          if (!nextItem || nextItem.matchId !== matchIdRef.current) return;
+      const worker = workerRef.current;
+      if (worker) {
+        const message: WorkerRequest = {
+          type: 'evaluate-move',
+          requestId: reqId,
+          stateBeforeMove,
+          chosenMove: move,
+        };
+        worker.postMessage(message);
+        return;
+      }
 
-          const evaluation = evaluateMoveQuality(nextItem.stateBeforeMove, nextItem.move);
-          if (nextItem.matchId !== matchIdRef.current) return;
-
-          setStats((prev) => recordEvaluation(prev, evaluation));
-          if (mode === 'human' || evaluation.player === humanPlayer) {
-            setLastHumanEval(evaluation);
-          }
-
-          if (pendingEvalsRef.current.length > 0) {
-            evalTimerRef.current = window.setTimeout(() => {
-              evalTimerRef.current = null;
-              drainEvaluationsSync(matchIdRef.current);
-            }, 0);
-          }
+      if (fallbackEvalTimerRef.current === null) {
+        fallbackEvalTimerRef.current = window.setTimeout(() => {
+          fallbackEvalTimerRef.current = null;
+          drainEvaluationsSync(matchIdRef.current);
         }, 0);
       }
     },
-    [drainEvaluationsSync, humanPlayer, mode],
+    [drainEvaluationsSync],
   );
+
+  const commitBotMove = useCallback(
+    (stateAtRequest: GameState, botMove: Move) => {
+      const nextState = applyMove(stateAtRequest, botMove);
+      const terminal = nextState.status.state !== 'playing';
+      scheduleEvaluation(stateAtRequest, botMove, terminal);
+      setGameState(nextState);
+      setSelectedCell(null);
+      setIsSwapArmed(false);
+      setIsBotThinking(false);
+      if (terminal) {
+        setIsMatchModalOpen(true);
+      }
+    },
+    [scheduleEvaluation],
+  );
+
+  // Initialize module Web Worker once for bot search and move grading.
+  useEffect(() => {
+    if (typeof Worker === 'undefined') {
+      return;
+    }
+
+    const worker = new Worker(new URL('./bot/botWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+    workerRef.current = worker;
+
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const response = event.data;
+
+      if (response.type === 'bot-move-result') {
+        const pending = pendingBotReqRef.current;
+        if (
+          !pending ||
+          response.requestId !== pending.requestId ||
+          response.requestId !== botRequestIdRef.current ||
+          pending.matchId !== matchIdRef.current
+        ) {
+          return;
+        }
+        pendingBotReqRef.current = null;
+
+        const elapsed = performance.now() - pending.startedAt;
+        const remainingDelay = Math.max(0, BOT_MIN_PACING_MS - elapsed);
+
+        if (remainingDelay === 0) {
+          commitBotMove(pending.state, response.move);
+        } else {
+          const { requestId, matchId, state } = pending;
+          botTimerRef.current = window.setTimeout(() => {
+            botTimerRef.current = null;
+            if (matchIdRef.current !== matchId || botRequestIdRef.current !== requestId) {
+              return;
+            }
+            commitBotMove(state, response.move);
+          }, remainingDelay);
+        }
+        return;
+      }
+
+      if (response.type === 'evaluate-move-result') {
+        const item = pendingEvalsRef.current.get(response.requestId);
+        if (!item) return;
+        pendingEvalsRef.current.delete(response.requestId);
+        if (item.matchId !== matchIdRef.current) return;
+        applyEvaluationResult(response.evaluation);
+        return;
+      }
+
+      if (response.type === 'error') {
+        const pending = pendingBotReqRef.current;
+        if (pending && response.requestId === pending.requestId) {
+          pendingBotReqRef.current = null;
+          setIsBotThinking(false);
+        }
+        pendingEvalsRef.current.delete(response.requestId);
+      }
+    };
+
+    return () => {
+      worker.terminate();
+      workerRef.current = null;
+      clearPendingWork();
+    };
+  }, [applyEvaluationResult, clearPendingWork, commitBotMove]);
 
   const resetMatch = useCallback(
     (
@@ -184,7 +296,8 @@ export function App() {
       nextGridSize: GridSize = gridSize,
     ) => {
       matchIdRef.current += 1;
-      clearPendingEvaluations();
+      botRequestIdRef.current += 1;
+      clearPendingWork();
       setGameState(createInitialState(nextSwapMode, nextMovementMode, nextGridSize));
       setStats(createInitialStats());
       setLastHumanEval(null);
@@ -193,7 +306,7 @@ export function App() {
       setIsBotThinking(false);
       setIsMatchModalOpen(false);
     },
-    [clearPendingEvaluations, gridSize, movementMode],
+    [clearPendingWork, gridSize, movementMode],
   );
 
   const handleModeChange = useCallback(
@@ -265,7 +378,7 @@ export function App() {
     [gameState, scheduleEvaluation],
   );
 
-  // Bot turn execution with brief natural delay.
+  // Bot turn execution via Web Worker (with main-thread fallback if Worker is unavailable).
   useEffect(() => {
     if (!isBotTurn) {
       setIsBotThinking(false);
@@ -273,33 +386,52 @@ export function App() {
     }
 
     const activeMatchId = matchIdRef.current;
+    const activeRequestId = ++botRequestIdRef.current;
     setIsBotThinking(true);
 
-    const timerId = window.setTimeout(() => {
-      if (matchIdRef.current !== activeMatchId) return;
-      const botMove = getBotMove(gameState, difficulty);
-      const nextState = applyMove(gameState, botMove);
-      const terminal = nextState.status.state !== 'playing';
-      scheduleEvaluation(gameState, botMove, terminal);
-      setGameState(nextState);
-      setSelectedCell(null);
-      setIsSwapArmed(false);
-      setIsBotThinking(false);
-      if (terminal) {
-        setIsMatchModalOpen(true);
+    const worker = workerRef.current;
+    if (worker) {
+      pendingBotReqRef.current = {
+        requestId: activeRequestId,
+        matchId: activeMatchId,
+        state: gameState,
+        startedAt: performance.now(),
+      };
+      const request: WorkerRequest = {
+        type: 'bot-move',
+        requestId: activeRequestId,
+        state: gameState,
+        difficulty,
+      };
+      worker.postMessage(request);
+
+      return () => {
+        botRequestIdRef.current += 1;
+        pendingBotReqRef.current = null;
+        if (botTimerRef.current !== null) {
+          window.clearTimeout(botTimerRef.current);
+          botTimerRef.current = null;
+        }
+      };
+    }
+
+    botTimerRef.current = window.setTimeout(() => {
+      botTimerRef.current = null;
+      if (matchIdRef.current !== activeMatchId || botRequestIdRef.current !== activeRequestId) {
+        return;
       }
-    }, BOT_DELAY_MS);
+      const botMove = getBotMove(gameState, difficulty);
+      commitBotMove(gameState, botMove);
+    }, BOT_MIN_PACING_MS);
 
     return () => {
-      window.clearTimeout(timerId);
+      botRequestIdRef.current += 1;
+      if (botTimerRef.current !== null) {
+        window.clearTimeout(botTimerRef.current);
+        botTimerRef.current = null;
+      }
     };
-  }, [difficulty, gameState, isBotTurn, scheduleEvaluation]);
-
-  useEffect(() => {
-    return () => {
-      clearPendingEvaluations();
-    };
-  }, [clearPendingEvaluations]);
+  }, [commitBotMove, difficulty, gameState, isBotTurn]);
 
   // In FIFO Phase 2 (when Swap is not armed), automatically select the active player's oldest piece.
   const effectiveSelectedCell = useMemo(() => {

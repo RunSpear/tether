@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  WIN_MASKS,
+  getBitboard4x4Move,
+  getBitboard4x4MoveWithMeta,
+} from '../../bot/bitboard4x4';
+import {
   evaluateMoveQuality,
   getBotMove,
   getEasyMove,
@@ -7,6 +12,7 @@ import {
   getTuffMove,
 } from '../../bot/minimax';
 import {
+  WIN_LINES_4,
   applyMove,
   createInitialState,
   createInitialStats,
@@ -543,12 +549,30 @@ describe('4x4 Grid Mode', () => {
       movementMode: 'free',
     });
     const startFree = performance.now();
-    const freeMove = getBotMove(benchFree, 'Tuff');
-    expect(performance.now() - startFree).toBeLessThan(450);
-    expect(freeMove.type).toBe('slide');
+    const freeResult = getBitboard4x4MoveWithMeta(benchFree, 250, 10);
+    const freeElapsed = performance.now() - startFree;
+    expect(freeElapsed).toBeLessThan(400);
+    expect(freeResult.move.type).toBe('slide');
+    expect(freeResult.depthCompleted).toBeGreaterThanOrEqual(4);
+
+    // Bitboard4x4 takes an immediate 4-in-a-row win in Free mode.
+    const freeWinState = makeMovementState({
+      ...winState,
+      movementMode: 'free',
+    });
+    const freeWinMove = getBitboard4x4Move(freeWinState);
+    const afterFreeWin = applyMove(freeWinState, freeWinMove);
+    expect(afterFreeWin.status.state).toBe('won');
+    if (afterFreeWin.status.state === 'won') {
+      expect(afterFreeWin.status.winner).toBe('X');
+    }
+
+    // WIN_MASKS matches WIN_LINES_4 bit-for-bit.
+    const expectedMasks = WIN_LINES_4.map((line) => line.reduce((m, idx) => m | (1 << idx), 0));
+    expect(WIN_MASKS).toEqual(expectedMasks);
 
     const evalStart = performance.now();
-    const evalResult = evaluateMoveQuality(benchFree, freeMove);
+    const evalResult = evaluateMoveQuality(benchFree, freeResult.move);
     expect(performance.now() - evalStart).toBeLessThan(200);
     expect(['Tuff', 'Solid', 'Sloppy', 'Blunder']).toContain(evalResult.grade);
 
@@ -556,5 +580,54 @@ describe('4x4 Grid Mode', () => {
     const medMove = getMediumMove(benchFifo);
     expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(easyMove))).toBe(true);
     expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(medMove))).toBe(true);
+  });
+
+  it('Bitboard 4x4 avoids repetition when winning and forces 3x repetition when losing', () => {
+    const winBoard: Board = [
+      'X', 'X', 'X', null,
+      'O', 'O', null, null,
+      'O', null, 'X', null,
+      'O', null, 'X', 'O',
+    ];
+    // Sliding 10 -> 6 creates a state already seen twice -> 3x draw, whereas 10 -> 3 wins immediately.
+    const drawBoard = winBoard.slice();
+    drawBoard[10] = null;
+    drawBoard[6] = 'X';
+    const drawHash = getStateHash(drawBoard, 'O', false, false);
+
+    const winOverDraw = makeMovementState({
+      gridSize: 4,
+      movementMode: 'free',
+      board: winBoard,
+      moveCount: 10,
+      currentTurn: 'X',
+      repetitionCounts: { [drawHash]: 2 },
+    });
+    const chosenWin = getBitboard4x4Move(winOverDraw);
+    expect(chosenWin).not.toEqual({ type: 'slide', from: 10, to: 6 });
+    expect(applyMove(winOverDraw, chosenWin).status.state).toBe('won');
+
+    // Losing position: O (0,1,2 and 4,8,12) threatens both 3 and 12 simultaneously;
+    // X cannot defend both, so X sliding 5 -> 6 to trigger 3x repetition draw saves the game.
+    const loseBoard: Board = [
+      'O', 'O', 'O', null,
+      'O', 'X', null, 'X',
+      'O', null, 'X', null,
+      null, 'X', 'X', null,
+    ];
+    const forcedDrawBoard = loseBoard.slice();
+    forcedDrawBoard[5] = null;
+    forcedDrawBoard[6] = 'X';
+    const forcedDrawHash = getStateHash(forcedDrawBoard, 'O', false, false);
+
+    const loseState = makeMovementState({
+      gridSize: 4,
+      movementMode: 'free',
+      board: loseBoard,
+      moveCount: 10,
+      currentTurn: 'X',
+      repetitionCounts: { [forcedDrawHash]: 2 },
+    });
+    expect(getBitboard4x4Move(loseState)).toEqual({ type: 'slide', from: 5, to: 6 });
   });
 });

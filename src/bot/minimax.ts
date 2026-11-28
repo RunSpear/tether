@@ -1,3 +1,4 @@
+import { getBitboard4x4Move } from './bitboard4x4';
 import {
   CENTER_CELLS_4,
   WIN_LINES_3,
@@ -823,6 +824,10 @@ function getTuffMove4(state: GameState): Move {
 }
 
 export function getTuffMove(state: GameState): Move {
+  if (state.gridSize === 4 && state.movementMode === 'free') {
+    return getBitboard4x4Move(state);
+  }
+
   if (state.gridSize === 4) {
     return getTuffMove4(state);
   }
