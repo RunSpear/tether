@@ -49,9 +49,9 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
               1. Placement (Phase 1)
             </h3>
             <p>
-              Each player has 3 pieces and takes turns placing one on any empty node.{' '}
-              <strong>Round 1 Restriction:</strong> Neither player may place on the center square on
-              their first turn. Forming 3-in-a-row wins immediately.
+              Each player places their pieces one per turn onto empty squares.{' '}
+              <strong>Round 1 Restriction (3×3 only):</strong> Neither player may place on the
+              center square on their first turn. Forming a line wins immediately.
             </p>
           </section>
 
@@ -92,8 +92,8 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
             </h3>
             <p>
               <strong>3×3 (Default):</strong> 3 pieces each, 3-in-a-row to win, center square
-              locked on Round 1. <strong>4×4:</strong> 5 pieces each, 4-in-a-row to win, and all 4
-              inner center squares locked during Round 1.
+              locked on Round 1. <strong>4×4:</strong> 5 pieces each, 4-in-a-row to win, with all 16
+              squares unlocked from Move 1.
             </p>
           </section>
 

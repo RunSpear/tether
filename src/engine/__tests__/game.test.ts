@@ -409,35 +409,27 @@ describe('FIFO Mode & Transposition Table', () => {
 });
 
 describe('4x4 Grid Mode', () => {
-  it('initializes 16 cells with 5 pieces each, locks inner 4 centers on Round 1, and unlocks on Move 3', () => {
+  it('initializes 16 cells with 5 pieces each and keeps all center cells unlocked from Move 1', () => {
     const initial = createInitialState(false, 'free', 4);
     expect(initial.board).toHaveLength(16);
     expect(initial.xPiecesToPlace).toBe(5);
     expect(initial.oPiecesToPlace).toBe(5);
 
-    const lockedCenters = [5, 6, 9, 10];
+    const centers = [5, 6, 9, 10];
     const move1Legal = getLegalMoves(initial);
-    expect(move1Legal).toHaveLength(12);
-    for (const c of lockedCenters) {
-      expect(move1Legal.some((m) => m.type === 'place' && m.to === c)).toBe(false);
-      expect(() => applyMove(initial, { type: 'place', to: c })).toThrow();
+    expect(move1Legal).toHaveLength(16);
+    for (const c of centers) {
+      expect(move1Legal.some((m) => m.type === 'place' && m.to === c)).toBe(true);
     }
 
-    // Move 2 (O): inner 4 centers are still locked.
-    const afterX1 = applyMove(initial, { type: 'place', to: 0 });
+    // Move 1 (X) and Move 2 (O) can both place directly on inner center squares.
+    const afterX1 = applyMove(initial, { type: 'place', to: 5 });
+    expect(afterX1.board[5]).toBe('X');
     const move2Legal = getLegalMoves(afterX1);
-    expect(move2Legal).toHaveLength(11);
-    expect(() => applyMove(afterX1, { type: 'place', to: 5 })).toThrow();
-
-    // Move 3 (X): inner 4 centers unlock.
-    const afterO1 = applyMove(afterX1, { type: 'place', to: 15 });
-    const move3Legal = getLegalMoves(afterO1);
-    expect(move3Legal).toHaveLength(14);
-    for (const c of lockedCenters) {
-      expect(move3Legal.some((m) => m.type === 'place' && m.to === c)).toBe(true);
-    }
-    const afterX2 = applyMove(afterO1, { type: 'place', to: 5 });
-    expect(afterX2.board[5]).toBe('X');
+    expect(move2Legal).toHaveLength(15);
+    expect(move2Legal.some((m) => m.type === 'place' && m.to === 6)).toBe(true);
+    const afterO1 = applyMove(afterX1, { type: 'place', to: 6 });
+    expect(afterO1.board[6]).toBe('O');
   });
 
   it('requires 4-in-a-row to win on 4x4 and transitions to Phase 2 after 10 placements', () => {
@@ -560,7 +552,9 @@ describe('4x4 Grid Mode', () => {
     expect(performance.now() - evalStart).toBeLessThan(200);
     expect(['Tuff', 'Solid', 'Sloppy', 'Blunder']).toContain(evalResult.grade);
 
-    expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(getEasyMove(benchFifo)))).toBe(true);
-    expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(getMediumMove(benchFifo)))).toBe(true);
+    const easyMove = getEasyMove(benchFifo);
+    const medMove = getMediumMove(benchFifo);
+    expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(easyMove))).toBe(true);
+    expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(medMove))).toBe(true);
   });
 });

@@ -68,9 +68,9 @@ export function getPhase(state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPla
 }
 
 export function isCenterLocked(
-  state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPlace' | 'moveCount'>,
+  state: Pick<GameState, 'gridSize' | 'xPiecesToPlace' | 'oPiecesToPlace' | 'moveCount'>,
 ): boolean {
-  return getPhase(state) === 'placement' && state.moveCount < 2;
+  return state.gridSize === 3 && getPhase(state) === 'placement' && state.moveCount < 2;
 }
 
 export function isCellLocked(

@@ -437,10 +437,8 @@ export function App() {
     }
     const turnName = gameState.currentTurn === 'X' ? xLabel : oLabel;
     if (phase === 'placement') {
-      if (gameState.moveCount < 2) {
-        return gameState.gridSize === 4
-          ? `${turnName}: place a piece (center 4 locked)`
-          : `${turnName}: place a piece (center locked)`;
+      if (gameState.gridSize === 3 && gameState.moveCount < 2) {
+        return `${turnName}: place a piece (center locked)`;
       }
       return `${turnName}: place a piece`;
     }

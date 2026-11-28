@@ -82,7 +82,7 @@ function generateSearchMoves(node: SearchNode): Move[] {
   const cellCount = board.length;
 
   if (node.xPiecesToPlace > 0 || node.oPiecesToPlace > 0) {
-    const centerLocked = moveCount < 2;
+    const centerLocked = gridSize === 3 && moveCount < 2;
     const centers = centerLocked ? getCenterCells(gridSize) : [];
     for (let i = 0; i < cellCount; i++) {
       if (board[i] === null) {
@@ -391,7 +391,7 @@ function getTTKey(node: SearchNode): string {
     node.xQueue,
     node.oQueue,
   );
-  const lockSuffix = node.moveCount < 2 ? 'L' : '';
+  const lockSuffix = node.gridSize === 3 && node.moveCount < 2 ? 'L' : '';
   return `${node.gridSize}|${base}|${node.xPiecesToPlace}${node.oPiecesToPlace}${lockSuffix}`;
 }
 
