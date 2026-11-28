@@ -47,7 +47,7 @@ export function MatchModal({
     headline = `${winnerName} Wins`;
     subline =
       gameState.status.reason === 'three-in-a-row'
-        ? 'Completed 3-in-a-row.'
+        ? `Completed ${gameState.gridSize}-in-a-row.`
         : 'Opponent has zero legal moves remaining.';
   } else {
     const tiebreak = resolveTiebreaker(stats);

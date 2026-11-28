@@ -1,6 +1,7 @@
 import type {
   Board,
   GameState,
+  GridSize,
   Move,
   MoveEvaluation,
   MovementMode,
@@ -10,7 +11,7 @@ import type {
   TiebreakerResult,
 } from './types';
 
-export const WIN_LINES: readonly (readonly [number, number, number])[] = [
+export const WIN_LINES_3: readonly (readonly number[])[] = [
   [0, 1, 2],
   [3, 4, 5],
   [6, 7, 8],
@@ -20,6 +21,43 @@ export const WIN_LINES: readonly (readonly [number, number, number])[] = [
   [0, 4, 8],
   [2, 4, 6],
 ];
+
+export const WIN_LINES_4: readonly (readonly number[])[] = [
+  // Rows
+  [0, 1, 2, 3],
+  [4, 5, 6, 7],
+  [8, 9, 10, 11],
+  [12, 13, 14, 15],
+  // Columns
+  [0, 4, 8, 12],
+  [1, 5, 9, 13],
+  [2, 6, 10, 14],
+  [3, 7, 11, 15],
+  // Main diagonals
+  [0, 5, 10, 15],
+  [3, 6, 9, 12],
+];
+
+export const WIN_LINES = WIN_LINES_3;
+
+export const CENTER_CELLS_3: readonly number[] = [4];
+export const CENTER_CELLS_4: readonly number[] = [5, 6, 9, 10];
+
+export function getWinLines(gridSize: GridSize): readonly (readonly number[])[] {
+  return gridSize === 4 ? WIN_LINES_4 : WIN_LINES_3;
+}
+
+export function getPiecesPerPlayer(gridSize: GridSize): number {
+  return gridSize === 4 ? 5 : 3;
+}
+
+export function getCenterCells(gridSize: GridSize): readonly number[] {
+  return gridSize === 4 ? CENTER_CELLS_4 : CENTER_CELLS_3;
+}
+
+export function getCellCount(gridSize: GridSize): number {
+  return gridSize * gridSize;
+}
 
 export function getOpponent(player: Player): Player {
   return player === 'X' ? 'O' : 'X';
@@ -35,6 +73,13 @@ export function isCenterLocked(
   return getPhase(state) === 'placement' && state.moveCount < 2;
 }
 
+export function isCellLocked(
+  state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPlace' | 'moveCount' | 'gridSize'>,
+  cellIndex: number,
+): boolean {
+  return isCenterLocked(state) && getCenterCells(state.gridSize).includes(cellIndex);
+}
+
 export function getOldestPiece(
   state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPlace' | 'xQueue' | 'oQueue'>,
   player: Player,
@@ -48,7 +93,7 @@ export function getOldestPiece(
 
 export function boardToString(board: Board): string {
   let out = '';
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < board.length; i++) {
     const cell = board[i];
     out += cell === 'X' ? 'X' : cell === 'O' ? 'O' : '.';
   }
@@ -66,16 +111,31 @@ export function getStateHash(
 ): string {
   const base = `${boardToString(board)}|${currentTurn}|${xHasSwap}|${oHasSwap}`;
   if (movementMode === 'fifo') {
-    return `${base}|${xQueue.join('')}|${oQueue.join('')}`;
+    // Use comma delimiter on 4x4 (indices 0..15) to avoid multi-digit concatenation collisions.
+    const sep = board.length > 9 ? ',' : '';
+    return `${base}|${xQueue.join(sep)}|${oQueue.join(sep)}`;
   }
   return base;
 }
 
-export function findWinningLine(board: Board, player: Player): number[] | null {
-  for (let i = 0; i < WIN_LINES.length; i++) {
-    const [a, b, c] = WIN_LINES[i];
-    if (board[a] === player && board[b] === player && board[c] === player) {
-      return [a, b, c];
+export function findWinningLine(
+  board: Board,
+  player: Player,
+  gridSize?: GridSize,
+): number[] | null {
+  const resolvedSize: GridSize = gridSize ?? (board.length === 16 ? 4 : 3);
+  const lines = getWinLines(resolvedSize);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let allMatch = true;
+    for (let k = 0; k < line.length; k++) {
+      if (board[line[k]] !== player) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (allMatch) {
+      return line.slice();
     }
   }
   return null;
@@ -84,13 +144,16 @@ export function findWinningLine(board: Board, player: Player): number[] | null {
 export function createInitialState(
   swapMode: boolean,
   movementMode: MovementMode = 'free',
+  gridSize: GridSize = 3,
 ): GameState {
+  const pieces = getPiecesPerPlayer(gridSize);
   return {
-    board: Array(9).fill(null),
+    board: Array(getCellCount(gridSize)).fill(null),
+    gridSize,
     currentTurn: 'X',
     movementMode,
-    xPiecesToPlace: 3,
-    oPiecesToPlace: 3,
+    xPiecesToPlace: pieces,
+    oPiecesToPlace: pieces,
     xQueue: [],
     oQueue: [],
     moveCount: 0,
@@ -104,7 +167,13 @@ export function createInitialState(
   };
 }
 
-export function isLegalSwap(board: Board, player: Player, from: number, to: number): boolean {
+export function isLegalSwap(
+  board: Board,
+  player: Player,
+  from: number,
+  to: number,
+  gridSize?: GridSize,
+): boolean {
   const opponent = getOpponent(player);
   if (board[from] !== player || board[to] !== opponent) {
     return false;
@@ -112,8 +181,12 @@ export function isLegalSwap(board: Board, player: Player, from: number, to: numb
   const swapped = board.slice();
   swapped[from] = opponent;
   swapped[to] = player;
-  // Swaps are strictly tactical repositioning: illegal if either player completes 3-in-a-row.
-  return findWinningLine(swapped, player) === null && findWinningLine(swapped, opponent) === null;
+  const resolvedSize: GridSize = gridSize ?? (board.length === 16 ? 4 : 3);
+  // Swaps are strictly tactical repositioning: illegal if either player completes N-in-a-row.
+  return (
+    findWinningLine(swapped, player, resolvedSize) === null &&
+    findWinningLine(swapped, opponent, resolvedSize) === null
+  );
 }
 
 export function getLegalMoves(state: GameState): Move[] {
@@ -122,14 +195,15 @@ export function getLegalMoves(state: GameState): Move[] {
   }
 
   const moves: Move[] = [];
-  const { board, currentTurn, movementMode } = state;
+  const { board, currentTurn, movementMode, gridSize } = state;
+  const cellCount = board.length;
 
   if (getPhase(state) === 'placement') {
     const centerLocked = isCenterLocked(state);
-    for (let i = 0; i < 9; i++) {
+    const centers = centerLocked ? getCenterCells(gridSize) : [];
+    for (let i = 0; i < cellCount; i++) {
       if (board[i] === null) {
-        // Round 1 restriction: neither player can place on center cell (index 4) on their first turn.
-        if (centerLocked && i === 4) {
+        if (centerLocked && centers.includes(i)) {
           continue;
         }
         moves.push({ type: 'place', to: i });
@@ -143,7 +217,7 @@ export function getLegalMoves(state: GameState): Move[] {
     if (queue.length > 0) {
       const oldest = queue[0];
       if (board[oldest] === currentTurn) {
-        for (let to = 0; to < 9; to++) {
+        for (let to = 0; to < cellCount; to++) {
           if (board[to] === null) {
             moves.push({ type: 'slide', from: oldest, to });
           }
@@ -151,9 +225,9 @@ export function getLegalMoves(state: GameState): Move[] {
       }
     }
   } else {
-    for (let from = 0; from < 9; from++) {
+    for (let from = 0; from < cellCount; from++) {
       if (board[from] !== currentTurn) continue;
-      for (let to = 0; to < 9; to++) {
+      for (let to = 0; to < cellCount; to++) {
         if (board[to] === null) {
           moves.push({ type: 'slide', from, to });
         }
@@ -163,10 +237,10 @@ export function getLegalMoves(state: GameState): Move[] {
 
   const hasSwap = state.swapMode && (currentTurn === 'X' ? state.xHasSwap : state.oHasSwap);
   if (hasSwap) {
-    for (let from = 0; from < 9; from++) {
+    for (let from = 0; from < cellCount; from++) {
       if (board[from] !== currentTurn) continue;
-      for (let to = 0; to < 9; to++) {
-        if (isLegalSwap(board, currentTurn, from, to)) {
+      for (let to = 0; to < cellCount; to++) {
+        if (isLegalSwap(board, currentTurn, from, to, gridSize)) {
           moves.push({ type: 'swap', from, to });
         }
       }
@@ -190,7 +264,7 @@ export function getLegalSlidesForPiece(state: GameState, from: number): number[]
     }
   }
   const targets: number[] = [];
-  for (let to = 0; to < 9; to++) {
+  for (let to = 0; to < state.board.length; to++) {
     if (state.board[to] === null) {
       targets.push(to);
     }
@@ -207,8 +281,8 @@ export function getLegalSwapsForPiece(state: GameState, from: number): number[] 
     return [];
   }
   const targets: number[] = [];
-  for (let to = 0; to < 9; to++) {
-    if (isLegalSwap(state.board, state.currentTurn, from, to)) {
+  for (let to = 0; to < state.board.length; to++) {
+    if (isLegalSwap(state.board, state.currentTurn, from, to, state.gridSize)) {
       targets.push(to);
     }
   }
@@ -251,8 +325,8 @@ export function applyMove(state: GameState, move: Move): GameState {
     if (phase !== 'placement') {
       throw new Error('Cannot place piece during movement phase.');
     }
-    if (isCenterLocked(state) && move.to === 4) {
-      throw new Error('Round 1 restriction: neither player may place on the center square on their first turn.');
+    if (isCellLocked(state, move.to)) {
+      throw new Error('Round 1 restriction: center square(s) are locked for the first turn.');
     }
     if (nextBoard[move.to] !== null) {
       throw new Error('Target cell is already occupied.');
@@ -301,7 +375,7 @@ export function applyMove(state: GameState, move: Move): GameState {
     if (!moverHasSwap) {
       throw new Error('Player has no remaining Swap Token.');
     }
-    if (!isLegalSwap(state.board, mover, move.from, move.to)) {
+    if (!isLegalSwap(state.board, mover, move.from, move.to, state.gridSize)) {
       throw new Error('Illegal swap move.');
     }
     nextBoard[move.from] = opponent;
@@ -318,10 +392,11 @@ export function applyMove(state: GameState, move: Move): GameState {
   }
 
   const nextMoveCount = state.moveCount + 1;
-  const winningLine = findWinningLine(nextBoard, mover);
+  const winningLine = findWinningLine(nextBoard, mover, state.gridSize);
   if (winningLine) {
     return {
       board: nextBoard,
+      gridSize: state.gridSize,
       currentTurn: opponent,
       movementMode: state.movementMode,
       xPiecesToPlace: nextXPieces,
@@ -346,6 +421,7 @@ export function applyMove(state: GameState, move: Move): GameState {
 
   const draftForOpponentCheck: GameState = {
     board: nextBoard,
+    gridSize: state.gridSize,
     currentTurn: opponent,
     movementMode: state.movementMode,
     xPiecesToPlace: nextXPieces,
@@ -390,6 +466,7 @@ export function applyMove(state: GameState, move: Move): GameState {
 
   return {
     board: nextBoard,
+    gridSize: state.gridSize,
     currentTurn: opponent,
     movementMode: state.movementMode,
     xPiecesToPlace: nextXPieces,

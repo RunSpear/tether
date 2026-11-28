@@ -14,6 +14,8 @@ import {
   getOldestPiece,
   getOpponent,
   getPhase,
+  getPiecesPerPlayer,
+  isCellLocked,
   recordEvaluation,
   resolveTiebreaker,
 } from './engine/rules';
@@ -21,6 +23,7 @@ import type {
   Difficulty,
   GameMode,
   GameState,
+  GridSize,
   Move,
   MoveEvaluation,
   MovementMode,
@@ -56,12 +59,13 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [mode, setMode] = useState<GameMode>('bot');
   const [difficulty, setDifficulty] = useState<Difficulty>('Medium');
+  const [gridSize, setGridSize] = useState<GridSize>(3);
   const [movementMode, setMovementMode] = useState<MovementMode>('free');
   const [swapMode, setSwapMode] = useState<boolean>(false);
   const [humanPlayer, setHumanPlayer] = useState<Player>('X');
 
   const [gameState, setGameState] = useState<GameState>(() =>
-    createInitialState(false, 'free'),
+    createInitialState(false, 'free', 3),
   );
   const [stats, setStats] = useState<Record<Player, PlayerStats>>(() => createInitialStats());
   const [lastHumanEval, setLastHumanEval] = useState<MoveEvaluation | null>(null);
@@ -174,10 +178,14 @@ export function App() {
   );
 
   const resetMatch = useCallback(
-    (nextSwapMode: boolean, nextMovementMode: MovementMode = movementMode) => {
+    (
+      nextSwapMode: boolean,
+      nextMovementMode: MovementMode = movementMode,
+      nextGridSize: GridSize = gridSize,
+    ) => {
       matchIdRef.current += 1;
       clearPendingEvaluations();
-      setGameState(createInitialState(nextSwapMode, nextMovementMode));
+      setGameState(createInitialState(nextSwapMode, nextMovementMode, nextGridSize));
       setStats(createInitialStats());
       setLastHumanEval(null);
       setSelectedCell(null);
@@ -185,52 +193,61 @@ export function App() {
       setIsBotThinking(false);
       setIsMatchModalOpen(false);
     },
-    [clearPendingEvaluations, movementMode],
+    [clearPendingEvaluations, gridSize, movementMode],
   );
 
   const handleModeChange = useCallback(
     (nextMode: GameMode) => {
       if (nextMode === mode) return;
       setMode(nextMode);
-      resetMatch(swapMode, movementMode);
+      resetMatch(swapMode, movementMode, gridSize);
     },
-    [mode, movementMode, resetMatch, swapMode],
+    [gridSize, mode, movementMode, resetMatch, swapMode],
   );
 
   const handleDifficultyChange = useCallback(
     (nextDifficulty: Difficulty) => {
       if (nextDifficulty === difficulty) return;
       setDifficulty(nextDifficulty);
-      resetMatch(swapMode, movementMode);
+      resetMatch(swapMode, movementMode, gridSize);
     },
-    [difficulty, movementMode, resetMatch, swapMode],
+    [difficulty, gridSize, movementMode, resetMatch, swapMode],
+  );
+
+  const handleGridSizeChange = useCallback(
+    (nextGridSize: GridSize) => {
+      if (nextGridSize === gridSize) return;
+      setGridSize(nextGridSize);
+      resetMatch(swapMode, movementMode, nextGridSize);
+    },
+    [gridSize, movementMode, resetMatch, swapMode],
   );
 
   const handleMovementModeChange = useCallback(
     (nextMovementMode: MovementMode) => {
       if (nextMovementMode === movementMode) return;
       setMovementMode(nextMovementMode);
-      resetMatch(swapMode, nextMovementMode);
+      resetMatch(swapMode, nextMovementMode, gridSize);
     },
-    [movementMode, resetMatch, swapMode],
+    [gridSize, movementMode, resetMatch, swapMode],
   );
 
   const handleToggleSwapMode = useCallback(
     (enabled: boolean) => {
       if (enabled === swapMode) return;
       setSwapMode(enabled);
-      resetMatch(enabled, movementMode);
+      resetMatch(enabled, movementMode, gridSize);
     },
-    [movementMode, resetMatch, swapMode],
+    [gridSize, movementMode, resetMatch, swapMode],
   );
 
   const handleHumanPlayerChange = useCallback(
     (nextPlayer: Player) => {
       if (nextPlayer === humanPlayer) return;
       setHumanPlayer(nextPlayer);
-      resetMatch(swapMode, movementMode);
+      resetMatch(swapMode, movementMode, gridSize);
     },
-    [humanPlayer, movementMode, resetMatch, swapMode],
+    [gridSize, humanPlayer, movementMode, resetMatch, swapMode],
   );
 
   const commitMove = useCallback(
@@ -324,7 +341,7 @@ export function App() {
 
       if (phase === 'placement') {
         if (gameState.board[index] !== null) return;
-        if (gameState.moveCount < 2 && index === 4) return;
+        if (isCellLocked(gameState, index)) return;
         commitMove({ type: 'place', to: index });
         return;
       }
@@ -360,10 +377,7 @@ export function App() {
     [
       commitMove,
       effectiveSelectedCell,
-      gameState.board,
-      gameState.currentTurn,
-      gameState.moveCount,
-      gameState.movementMode,
+      gameState,
       isBotTurn,
       isFinished,
       isSwapArmed,
@@ -424,7 +438,9 @@ export function App() {
     const turnName = gameState.currentTurn === 'X' ? xLabel : oLabel;
     if (phase === 'placement') {
       if (gameState.moveCount < 2) {
-        return `${turnName}: place a piece (center locked)`;
+        return gameState.gridSize === 4
+          ? `${turnName}: place a piece (center 4 locked)`
+          : `${turnName}: place a piece (center locked)`;
       }
       return `${turnName}: place a piece`;
     }
@@ -446,6 +462,7 @@ export function App() {
     difficulty,
     effectiveSelectedCell,
     gameState.currentTurn,
+    gameState.gridSize,
     gameState.moveCount,
     gameState.movementMode,
     gameState.status,
@@ -475,6 +492,7 @@ export function App() {
 
   const topPlayer: Player = mode === 'bot' ? botPlayer : 'O';
   const bottomPlayer: Player = mode === 'bot' ? humanPlayer : 'X';
+  const totalPiecesPerPlayer = getPiecesPerPlayer(gameState.gridSize);
 
   const renderTray = (player: Player) => {
     const isPlayerBot = mode === 'bot' && player === botPlayer;
@@ -486,6 +504,7 @@ export function App() {
         player={player}
         label={getPlayerLabel(player)}
         unplacedCount={unplaced}
+        totalPieces={totalPiecesPerPlayer}
         isActive={!isFinished && gameState.currentTurn === player}
         isBot={isPlayerBot}
         swapMode={gameState.swapMode}
@@ -510,6 +529,7 @@ export function App() {
       <Header
         mode={mode}
         difficulty={difficulty}
+        gridSize={gridSize}
         movementMode={movementMode}
         swapMode={swapMode}
         humanPlayer={humanPlayer}
@@ -517,10 +537,11 @@ export function App() {
         theme={theme}
         onModeChange={handleModeChange}
         onDifficultyChange={handleDifficultyChange}
+        onGridSizeChange={handleGridSizeChange}
         onMovementModeChange={handleMovementModeChange}
         onToggleSwapMode={handleToggleSwapMode}
         onHumanPlayerChange={handleHumanPlayerChange}
-        onReset={() => resetMatch(swapMode, movementMode)}
+        onReset={() => resetMatch(swapMode, movementMode, gridSize)}
         onOpenRules={() => setIsRulesOpen(true)}
         onToggleTheme={handleToggleTheme}
       />
@@ -585,7 +606,7 @@ export function App() {
         difficulty={difficulty}
         humanPlayer={humanPlayer}
         stats={stats}
-        onPlayAgain={() => resetMatch(swapMode, movementMode)}
+        onPlayAgain={() => resetMatch(swapMode, movementMode, gridSize)}
         onInspectBoard={() => setIsMatchModalOpen(false)}
       />
     </div>

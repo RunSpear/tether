@@ -1,4 +1,4 @@
-import { getPhase, isCenterLocked } from '../engine/rules';
+import { getPhase, isCellLocked } from '../engine/rules';
 import type { GameState } from '../engine/types';
 
 interface BoardProps {
@@ -27,16 +27,20 @@ export function Board({
   onCellClick,
 }: BoardProps) {
   const phase = getPhase(gameState);
-  const { board, currentTurn, movementMode, status, lastMove } = gameState;
+  const { board, gridSize, currentTurn, movementMode, status, lastMove } = gameState;
   const winningLine = status.state === 'won' ? status.winningLine : null;
   const activeColor = currentTurn === 'X' ? 'var(--accent-x)' : 'var(--accent-o)';
-  const centerLocked = isCenterLocked(gameState);
+  const isFour = gridSize === 4;
 
   return (
     <div className="w-full max-w-[min(86vw,340px,38dvh)] sm:max-w-[min(80vw,380px,43dvh)] aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-2.5 sm:p-3.5 transition-colors duration-150 ease-out">
-      <div className="grid grid-cols-3 grid-rows-3 gap-2 sm:gap-2.5 w-full h-full">
+      <div
+        className={`grid w-full h-full ${
+          isFour ? 'grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2' : 'grid-cols-3 grid-rows-3 gap-2 sm:gap-2.5'
+        }`}
+      >
         {board.map((cell, index) => {
-          const isTurn1Locked = centerLocked && index === 4;
+          const isTurn1Locked = isCellLocked(gameState, index);
           const isSelected = selectedCell === index;
           const isMoveTarget = !isSwapArmed && validSlideTargets.includes(index);
           const isSwapTarget = isSwapArmed && validSwapTargets.includes(index);
@@ -70,8 +74,8 @@ export function Board({
             status.state === 'playing' &&
             (isPlacementTarget || isOwnPieceSelectable || isMoveTarget || isSwapTarget);
 
-          const row = Math.floor(index / 3) + 1;
-          const col = (index % 3) + 1;
+          const row = Math.floor(index / gridSize) + 1;
+          const col = (index % gridSize) + 1;
           const stateDesc = isTurn1Locked
             ? 'locked for round 1'
             : cell === 'X'
@@ -113,7 +117,9 @@ export function Board({
               disabled={!isClickable}
               onClick={() => onCellClick(index)}
               aria-label={`Row ${row}, Column ${col}, ${stateDesc}`}
-              className={`group relative flex items-center justify-center w-full h-full min-w-[48px] min-h-[48px] rounded-xl p-2 sm:p-2.5 transition-all duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1B18] dark:focus-visible:ring-[#F2F0EA] ${
+              className={`group relative flex items-center justify-center w-full h-full min-w-[48px] min-h-[48px] transition-all duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1B18] dark:focus-visible:ring-[#F2F0EA] ${
+                isFour ? 'rounded-lg p-1.5 sm:p-2' : 'rounded-xl p-2 sm:p-2.5'
+              } ${
                 isTurn1Locked
                   ? 'bg-[#E3E0D6] dark:bg-[#1C1B18] border border-dashed border-[#5C5A54]/45 dark:border-[#A3A096]/40'
                   : isMoveTarget
@@ -126,7 +132,7 @@ export function Board({
               {/* Round 1 center lock indicator */}
               {isTurn1Locked && (
                 <svg
-                  className="w-5 h-5 sm:w-6 sm:h-6 text-[#5C5A54] dark:text-[#A3A096]"
+                  className={`${isFour ? 'w-4 h-4 sm:w-5 sm:h-5' : 'w-5 h-5 sm:w-6 sm:h-6'} text-[#5C5A54] dark:text-[#A3A096]`}
                   viewBox="0 0 20 20"
                   fill="none"
                   stroke="currentColor"
@@ -143,7 +149,7 @@ export function Board({
               {/* Subtle center dot for valid Phase 2 empty destinations or Phase 1 placement */}
               {isMoveTarget && (
                 <span
-                  className="w-2.5 h-2.5 rounded-full transition-transform duration-150 ease-out group-hover:scale-125"
+                  className={`${isFour ? 'w-2 h-2' : 'w-2.5 h-2.5'} rounded-full transition-transform duration-150 ease-out group-hover:scale-125`}
                   style={{ backgroundColor: activeColor, opacity: 0.5 }}
                 />
               )}
@@ -188,7 +194,9 @@ export function Board({
                   {isOldestCell && status.state === 'playing' && (
                     <span
                       title="Oldest piece (moves next)"
-                      className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#F7F6F2] dark:bg-[#161614] border border-[#5C5A54] dark:border-[#A3A096]"
+                      className={`absolute -top-0.5 -right-0.5 ${
+                        isFour ? 'w-2 h-2' : 'w-2.5 h-2.5'
+                      } rounded-full bg-[#F7F6F2] dark:bg-[#161614] border border-[#5C5A54] dark:border-[#A3A096]`}
                       aria-hidden="true"
                     />
                   )}

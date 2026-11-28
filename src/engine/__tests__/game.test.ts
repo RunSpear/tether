@@ -23,8 +23,10 @@ import {
 import type { Board, GameState } from '../types';
 
 function makeMovementState(overrides: Partial<GameState> = {}): GameState {
+  const gridSize = overrides.gridSize ?? 3;
   return {
     board: ['X', 'O', null, null, 'X', 'O', 'X', null, 'O'],
+    gridSize,
     currentTurn: 'X',
     movementMode: 'free',
     xPiecesToPlace: 0,
@@ -403,5 +405,162 @@ describe('FIFO Mode & Transposition Table', () => {
     const medMove = getMediumMove(benchState);
     expect(easyMove.type === 'slide' && easyMove.from === 0).toBe(true);
     expect(medMove.type === 'slide' && medMove.from === 0).toBe(true);
+  });
+});
+
+describe('4x4 Grid Mode', () => {
+  it('initializes 16 cells with 5 pieces each, locks inner 4 centers on Round 1, and unlocks on Move 3', () => {
+    const initial = createInitialState(false, 'free', 4);
+    expect(initial.board).toHaveLength(16);
+    expect(initial.xPiecesToPlace).toBe(5);
+    expect(initial.oPiecesToPlace).toBe(5);
+
+    const lockedCenters = [5, 6, 9, 10];
+    const move1Legal = getLegalMoves(initial);
+    expect(move1Legal).toHaveLength(12);
+    for (const c of lockedCenters) {
+      expect(move1Legal.some((m) => m.type === 'place' && m.to === c)).toBe(false);
+      expect(() => applyMove(initial, { type: 'place', to: c })).toThrow();
+    }
+
+    // Move 2 (O): inner 4 centers are still locked.
+    const afterX1 = applyMove(initial, { type: 'place', to: 0 });
+    const move2Legal = getLegalMoves(afterX1);
+    expect(move2Legal).toHaveLength(11);
+    expect(() => applyMove(afterX1, { type: 'place', to: 5 })).toThrow();
+
+    // Move 3 (X): inner 4 centers unlock.
+    const afterO1 = applyMove(afterX1, { type: 'place', to: 15 });
+    const move3Legal = getLegalMoves(afterO1);
+    expect(move3Legal).toHaveLength(14);
+    for (const c of lockedCenters) {
+      expect(move3Legal.some((m) => m.type === 'place' && m.to === c)).toBe(true);
+    }
+    const afterX2 = applyMove(afterO1, { type: 'place', to: 5 });
+    expect(afterX2.board[5]).toBe('X');
+  });
+
+  it('requires 4-in-a-row to win on 4x4 and transitions to Phase 2 after 10 placements', () => {
+    let state = createInitialState(false, 'fifo', 4);
+    // X: 0, 1, 2 (3-in-a-row does NOT win), 4, 8. O: 3, 7, 11, 12, 13.
+    const placements = [0, 3, 1, 7, 2, 11, 4, 12, 8, 13];
+    for (const to of placements) {
+      state = applyMove(state, { type: 'place', to });
+      expect(state.status.state).toBe('playing');
+    }
+
+    expect(getPhase(state)).toBe('movement');
+    expect(state.xQueue).toEqual([0, 1, 2, 4, 8]);
+    expect(state.oQueue).toEqual([3, 7, 11, 12, 13]);
+    // 6 empty squares (5,6,9,10,14,15) reachable from oldest piece 0.
+    expect(getLegalMoves(state)).toHaveLength(6);
+
+    // X moves oldest 0 -> 15? No, X has 4, 8 and needs 12? Let's win on diagonal [0,5,10,15] or row:
+    // Actually move 0 -> 14 rotates queue to [1, 2, 4, 8, 14].
+    const afterMove = applyMove(state, { type: 'slide', from: 0, to: 14 });
+    expect(afterMove.xQueue).toEqual([1, 2, 4, 8, 14]);
+  });
+
+  it('supports Swap Mode on 4x4 while banning 4-in-a-row swaps for either player', () => {
+    const board: Board = [
+      'X', 'X', 'X', 'O',
+      null, 'O', null, null,
+      null, null, 'O', null,
+      'O', 'X', 'X', 'O',
+    ];
+    // X at 13 swapping with O at 3 would give X [0,1,2,3] -> illegal!
+    // Also O at 3, 7? Let's check O at [3, 5, 10, 12, 15] -> if X at 13 swaps with O at 15, X stays safe? Wait:
+    // Check O at [3, 12, 15]: if X(13) swaps with O(10), no 4-in-a-row; if X(13) swaps with O(3), X gets [0,1,2,3] -> illegal!
+    const swapState = makeMovementState({
+      gridSize: 4,
+      movementMode: 'fifo',
+      board,
+      xQueue: [0, 1, 2, 13, 14],
+      oQueue: [3, 5, 10, 12, 15],
+      moveCount: 10,
+      swapMode: true,
+      xHasSwap: true,
+      oHasSwap: true,
+    });
+
+    expect(isLegalSwap(board, 'X', 13, 3, 4)).toBe(false);
+    expect(getLegalSwapsForPiece(swapState, 13)).not.toContain(3);
+
+    expect(isLegalSwap(board, 'X', 13, 10, 4)).toBe(true);
+    const afterSwap = applyMove(swapState, { type: 'swap', from: 13, to: 10 });
+    expect(afterSwap.xQueue).toEqual([0, 1, 2, 10, 14]);
+    expect(afterSwap.oQueue).toEqual([3, 5, 13, 12, 15]);
+    expect(afterSwap.xHasSwap).toBe(false);
+  });
+
+  it('uses collision-free comma-delimited queue hashing on 4x4 FIFO', () => {
+    const board: Board = Array(16).fill(null);
+    board[1] = 'X';
+    board[2] = 'X';
+    board[10] = 'X';
+    board[11] = 'X';
+    board[12] = 'X';
+    const hashA = getStateHash(board, 'X', false, false, 'fifo', [1, 2, 10, 11, 12], [0, 3, 4, 5, 6]);
+    const hashB = getStateHash(board, 'X', false, false, 'fifo', [12, 10, 11, 1, 2], [0, 3, 4, 5, 6]);
+    expect(hashA).not.toBe(hashB);
+    expect(hashA.endsWith('|1,2,10,11,12|0,3,4,5,6')).toBe(true);
+  });
+
+  it('4x4 Tuff finds immediate 4-in-a-row wins, obeys 300ms iterative deepening cap, and grades moves fast', () => {
+    const winBoard: Board = [
+      'X', 'X', 'X', null,
+      'O', 'O', null, null,
+      'O', null, 'X', null,
+      'O', null, 'X', 'O',
+    ];
+    const winState = makeMovementState({
+      gridSize: 4,
+      movementMode: 'fifo',
+      board: winBoard,
+      xQueue: [10, 0, 1, 2, 14],
+      oQueue: [4, 5, 8, 12, 15],
+      moveCount: 10,
+      currentTurn: 'X',
+    });
+
+    expect(getTuffMove(winState)).toEqual({ type: 'slide', from: 10, to: 3 });
+
+    const benchBoard: Board = [
+      'X', 'O', null, 'O',
+      null, 'X', 'O', null,
+      'X', null, 'O', 'X',
+      null, 'O', 'X', null,
+    ];
+    const benchFifo = makeMovementState({
+      gridSize: 4,
+      movementMode: 'fifo',
+      board: benchBoard,
+      xQueue: [0, 5, 8, 11, 14],
+      oQueue: [1, 3, 6, 10, 13],
+      moveCount: 10,
+      currentTurn: 'X',
+    });
+
+    const startFifo = performance.now();
+    const fifoMove = getBotMove(benchFifo, 'Tuff');
+    expect(performance.now() - startFifo).toBeLessThan(450);
+    expect(fifoMove.type).toBe('slide');
+
+    const benchFree = makeMovementState({
+      ...benchFifo,
+      movementMode: 'free',
+    });
+    const startFree = performance.now();
+    const freeMove = getBotMove(benchFree, 'Tuff');
+    expect(performance.now() - startFree).toBeLessThan(450);
+    expect(freeMove.type).toBe('slide');
+
+    const evalStart = performance.now();
+    const evalResult = evaluateMoveQuality(benchFree, freeMove);
+    expect(performance.now() - evalStart).toBeLessThan(200);
+    expect(['Tuff', 'Solid', 'Sloppy', 'Blunder']).toContain(evalResult.grade);
+
+    expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(getEasyMove(benchFifo)))).toBe(true);
+    expect(getLegalMoves(benchFifo).some((m) => JSON.stringify(m) === JSON.stringify(getMediumMove(benchFifo)))).toBe(true);
   });
 });

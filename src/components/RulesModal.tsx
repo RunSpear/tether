@@ -88,7 +88,18 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
 
           <section>
             <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] dark:text-[#A3A096] mb-1">
-              4. 3× Repetition &amp; Tactical Tiebreaker
+              4. Board Sizes (3×3 vs. 4×4)
+            </h3>
+            <p>
+              <strong>3×3 (Default):</strong> 3 pieces each, 3-in-a-row to win, center square
+              locked on Round 1. <strong>4×4:</strong> 5 pieces each, 4-in-a-row to win, and all 4
+              inner center squares locked during Round 1.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] dark:text-[#A3A096] mb-1">
+              5. 3× Repetition &amp; Tactical Tiebreaker
             </h3>
             <p>
               Repeating the exact same board state, turn, and swap tokens three times triggers a{' '}

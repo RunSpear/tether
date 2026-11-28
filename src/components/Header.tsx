@@ -1,10 +1,11 @@
-import type { Difficulty, GameMode, MovementMode, Phase, Player } from '../engine/types';
+import type { Difficulty, GameMode, GridSize, MovementMode, Phase, Player } from '../engine/types';
 
 export type Theme = 'light' | 'dark';
 
 interface HeaderProps {
   mode: GameMode;
   difficulty: Difficulty;
+  gridSize: GridSize;
   movementMode: MovementMode;
   swapMode: boolean;
   humanPlayer: Player;
@@ -12,6 +13,7 @@ interface HeaderProps {
   theme: Theme;
   onModeChange: (mode: GameMode) => void;
   onDifficultyChange: (difficulty: Difficulty) => void;
+  onGridSizeChange: (gridSize: GridSize) => void;
   onMovementModeChange: (movementMode: MovementMode) => void;
   onToggleSwapMode: (enabled: boolean) => void;
   onHumanPlayerChange: (player: Player) => void;
@@ -25,6 +27,7 @@ const DIFFICULTIES: readonly Difficulty[] = ['Easy', 'Medium', 'Tuff'];
 export function Header({
   mode,
   difficulty,
+  gridSize,
   movementMode,
   swapMode,
   humanPlayer,
@@ -32,6 +35,7 @@ export function Header({
   theme,
   onModeChange,
   onDifficultyChange,
+  onGridSizeChange,
   onMovementModeChange,
   onToggleSwapMode,
   onHumanPlayerChange,
@@ -215,8 +219,29 @@ export function Header({
         )}
       </div>
 
-      {/* Control Row 2: Movement Mode (Free / FIFO) & Swap Variant */}
-      <div className="flex items-center justify-between gap-1.5 text-xs">
+      {/* Control Row 2: Board Size (3x3 / 4x4), Movement Mode (Free / FIFO), Swap */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+        <div
+          role="group"
+          aria-label="Board size"
+          className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
+        >
+          {([3, 4] as const).map((size) => (
+            <button
+              key={size}
+              type="button"
+              onClick={() => onGridSizeChange(size)}
+              className={`px-2 py-1 rounded-md font-medium tabular-nums transition-all duration-150 ease-out cursor-pointer ${
+                gridSize === size
+                  ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
+                  : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+              }`}
+            >
+              {size}×{size}
+            </button>
+          ))}
+        </div>
+
         <div
           role="group"
           aria-label="Movement mode"
@@ -225,7 +250,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onMovementModeChange('free')}
-            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               movementMode === 'free'
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
@@ -236,7 +261,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onMovementModeChange('fifo')}
-            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               movementMode === 'fifo'
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
@@ -254,7 +279,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onToggleSwapMode(false)}
-            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               !swapMode
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
@@ -265,7 +290,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onToggleSwapMode(true)}
-            className={`px-2.5 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
               swapMode
                 ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
                 : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'

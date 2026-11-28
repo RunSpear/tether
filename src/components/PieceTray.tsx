@@ -5,6 +5,7 @@ interface PieceTrayProps {
   player: Player;
   label: string;
   unplacedCount: number;
+  totalPieces?: number;
   isActive: boolean;
   isBot: boolean;
   swapMode: boolean;
@@ -20,6 +21,7 @@ export function PieceTray({
   player,
   label,
   unplacedCount,
+  totalPieces = 3,
   isActive,
   isBot,
   swapMode,
@@ -79,17 +81,19 @@ export function PieceTray({
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         <div
-          className="flex items-center gap-1.5"
+          className={`flex items-center ${totalPieces > 3 ? 'gap-1' : 'gap-1.5'}`}
           aria-label={`${unplacedCount} unplaced pieces`}
         >
-          {[0, 1, 2].map((slot) => {
+          {Array.from({ length: totalPieces }, (_, slot) => {
             const filled = slot < unplacedCount;
+            const sizeClass =
+              totalPieces > 3 ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4 sm:w-4.5 sm:h-4.5';
             return (
               <span
                 key={slot}
-                className={`w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full transition-all duration-150 ease-out ${
+                className={`${sizeClass} rounded-full transition-all duration-150 ease-out ${
                   filled
                     ? `${accentBg} scale-100`
                     : 'border border-dashed border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2]/60 dark:bg-[#161614]/60 scale-90'
