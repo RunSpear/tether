@@ -9,18 +9,6 @@ import type {
   TiebreakerResult,
 } from './types';
 
-export const ADJACENCY: Record<number, readonly number[]> = {
-  0: [1, 3, 4],
-  1: [0, 2, 4],
-  2: [1, 5, 4],
-  3: [0, 6, 4],
-  4: [0, 1, 2, 3, 5, 6, 7, 8],
-  5: [2, 8, 4],
-  6: [3, 7, 4],
-  7: [6, 8, 4],
-  8: [5, 7, 4],
-};
-
 export const WIN_LINES: readonly (readonly [number, number, number])[] = [
   [0, 1, 2],
   [3, 4, 5],
@@ -96,9 +84,6 @@ export function isLegalSwap(board: Board, player: Player, from: number, to: numb
   if (board[from] !== player || board[to] !== opponent) {
     return false;
   }
-  if (!ADJACENCY[from]?.includes(to)) {
-    return false;
-  }
   const swapped = board.slice();
   swapped[from] = opponent;
   swapped[to] = player;
@@ -130,9 +115,7 @@ export function getLegalMoves(state: GameState): Move[] {
 
   for (let from = 0; from < 9; from++) {
     if (board[from] !== currentTurn) continue;
-    const neighbors = ADJACENCY[from];
-    for (let j = 0; j < neighbors.length; j++) {
-      const to = neighbors[j];
+    for (let to = 0; to < 9; to++) {
       if (board[to] === null) {
         moves.push({ type: 'slide', from, to });
       }
@@ -143,9 +126,7 @@ export function getLegalMoves(state: GameState): Move[] {
   if (hasSwap) {
     for (let from = 0; from < 9; from++) {
       if (board[from] !== currentTurn) continue;
-      const neighbors = ADJACENCY[from];
-      for (let j = 0; j < neighbors.length; j++) {
-        const to = neighbors[j];
+      for (let to = 0; to < 9; to++) {
         if (isLegalSwap(board, currentTurn, from, to)) {
           moves.push({ type: 'swap', from, to });
         }
@@ -163,7 +144,13 @@ export function getLegalSlidesForPiece(state: GameState, from: number): number[]
   if (state.board[from] !== state.currentTurn) {
     return [];
   }
-  return ADJACENCY[from].filter((to) => state.board[to] === null);
+  const targets: number[] = [];
+  for (let to = 0; to < 9; to++) {
+    if (state.board[to] === null) {
+      targets.push(to);
+    }
+  }
+  return targets;
 }
 
 export function getLegalSwapsForPiece(state: GameState, from: number): number[] {
@@ -174,7 +161,13 @@ export function getLegalSwapsForPiece(state: GameState, from: number): number[] 
   if (!hasSwap || state.board[from] !== state.currentTurn) {
     return [];
   }
-  return ADJACENCY[from].filter((to) => isLegalSwap(state.board, state.currentTurn, from, to));
+  const targets: number[] = [];
+  for (let to = 0; to < 9; to++) {
+    if (isLegalSwap(state.board, state.currentTurn, from, to)) {
+      targets.push(to);
+    }
+  }
+  return targets;
 }
 
 export function movesEqual(a: Move, b: Move): boolean {
@@ -220,10 +213,7 @@ export function applyMove(state: GameState, move: Move): GameState {
       throw new Error('Cannot slide piece during placement phase.');
     }
     if (nextBoard[move.from] !== mover || nextBoard[move.to] !== null) {
-      throw new Error('Invalid slide source or target.');
-    }
-    if (!ADJACENCY[move.from]?.includes(move.to)) {
-      throw new Error('Slide target is not adjacent.');
+      throw new Error('Invalid move source or target.');
     }
     nextBoard[move.from] = null;
     nextBoard[move.to] = mover;

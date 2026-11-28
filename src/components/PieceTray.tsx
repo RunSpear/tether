@@ -117,7 +117,7 @@ export function PieceTray({
                 ? 'Swap token already used'
                 : phase === 'placement'
                   ? 'Swap unlocks in Phase 2'
-                  : 'Trade positions with an adjacent opponent piece'
+                  : 'Trade positions with any opponent piece'
             }
           >
             <svg

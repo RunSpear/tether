@@ -1,10 +1,8 @@
 import {
-  ADJACENCY,
   WIN_LINES,
   findWinningLine,
   getLegalMoves,
   getOpponent,
-  getPhase,
   getStateHash,
   isLegalSwap,
   movesEqual,
@@ -62,9 +60,7 @@ function generateSearchMoves(node: SearchNode): Move[] {
 
   for (let from = 0; from < 9; from++) {
     if (board[from] !== currentTurn) continue;
-    const neighbors = ADJACENCY[from];
-    for (let j = 0; j < neighbors.length; j++) {
-      const to = neighbors[j];
+    for (let to = 0; to < 9; to++) {
       if (board[to] === null) {
         moves.push({ type: 'slide', from, to });
       }
@@ -75,9 +71,7 @@ function generateSearchMoves(node: SearchNode): Move[] {
   if (hasSwap) {
     for (let from = 0; from < 9; from++) {
       if (board[from] !== currentTurn) continue;
-      const neighbors = ADJACENCY[from];
-      for (let j = 0; j < neighbors.length; j++) {
-        const to = neighbors[j];
+      for (let to = 0; to < 9; to++) {
         if (isLegalSwap(board, currentTurn, from, to)) {
           moves.push({ type: 'swap', from, to });
         }
@@ -123,25 +117,13 @@ function applySearchMove(node: SearchNode, move: Move): SearchNode {
   };
 }
 
-function isReachableThreat(board: Board, player: Player, emptyCell: number, isPlacement: boolean): boolean {
-  if (isPlacement) return true;
-  const neighbors = ADJACENCY[emptyCell];
-  for (let i = 0; i < neighbors.length; i++) {
-    if (board[neighbors[i]] === player) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function evaluateStatic(node: SearchNode): number {
   const me = node.currentTurn;
   const opp = getOpponent(me);
   const { board } = node;
-  const isPlacement = node.xPiecesToPlace > 0 || node.oPiecesToPlace > 0;
   let score = 0;
 
-  // Center control is the strongest positional anchor in Tapatan topology.
+  // Center control.
   if (board[4] === me) score += 12;
   else if (board[4] === opp) score -= 12;
 
@@ -153,44 +135,24 @@ function evaluateStatic(node: SearchNode): number {
     else if (board[c] === opp) score -= 2;
   }
 
-  // 2-in-a-row threats.
+  // 2-in-a-row threats (under free movement, any unblocked 2-in-a-row is an active threat).
   for (let i = 0; i < WIN_LINES.length; i++) {
     const [a, b, c] = WIN_LINES[i];
     let meCount = 0;
     let oppCount = 0;
-    let emptyIdx = -1;
 
     const cells = [a, b, c];
     for (let k = 0; k < 3; k++) {
       const idx = cells[k];
       if (board[idx] === me) meCount++;
       else if (board[idx] === opp) oppCount++;
-      else emptyIdx = idx;
     }
 
-    if (meCount === 2 && oppCount === 0 && emptyIdx !== -1) {
-      score += isReachableThreat(board, me, emptyIdx, isPlacement) ? 14 : 4;
-    } else if (oppCount === 2 && meCount === 0 && emptyIdx !== -1) {
-      score -= isReachableThreat(board, opp, emptyIdx, isPlacement) ? 11 : 4;
+    if (meCount === 2 && oppCount === 0) {
+      score += 14;
+    } else if (oppCount === 2 && meCount === 0) {
+      score -= 11;
     }
-  }
-
-  // Phase 2 mobility advantage.
-  if (!isPlacement) {
-    let mySlides = 0;
-    let oppSlides = 0;
-    for (let from = 0; from < 9; from++) {
-      const owner = board[from];
-      if (owner === null) continue;
-      const neighbors = ADJACENCY[from];
-      let open = 0;
-      for (let j = 0; j < neighbors.length; j++) {
-        if (board[neighbors[j]] === null) open++;
-      }
-      if (owner === me) mySlides += open;
-      else oppSlides += open;
-    }
-    score += Math.round((mySlides - oppSlides) * 1.5);
   }
 
   // Swap token value when Swap Mode is active.
@@ -466,16 +428,10 @@ export function getMediumMove(state: GameState): Move {
   return pickRandom(topMoves);
 }
 
-function getTuffDepth(state: GameState): number {
-  if (getPhase(state) === 'placement') {
-    return 6;
-  }
-  const hasAnySwap = state.swapMode && (state.xHasSwap || state.oHasSwap);
-  return hasAnySwap ? 7 : 8;
-}
+const TUFF_DEPTH = 5;
 
 export function getTuffMove(state: GameState): Move {
-  const scored = scoreRootMoves(state, getTuffDepth(state));
+  const scored = scoreRootMoves(state, TUFF_DEPTH);
   if (scored.length === 0) {
     throw new Error('No legal moves available.');
   }
@@ -535,7 +491,7 @@ function classifyMoveGrade(chosenScore: number, bestScore: number): { grade: Mov
 }
 
 export function evaluateMoveQuality(stateBeforeMove: GameState, chosenMove: Move): MoveEvaluation {
-  const scored = scoreRootMoves(stateBeforeMove, 6);
+  const scored = scoreRootMoves(stateBeforeMove, TUFF_DEPTH);
   let bestScore = -Infinity;
   let chosenScore = -Infinity;
 

@@ -57,13 +57,11 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
 
           <section>
             <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
-              2. Sliding (Phase 2)
+              2. Free Movement (Phase 2)
             </h3>
             <p>
-              Once all 6 pieces are placed, slide one of your pieces along a connecting line to an{' '}
-              <strong>adjacent empty node</strong>. Center connects to all 8 nodes; outer nodes
-              connect orthogonally and through the center. No jumping or capturing. If you have zero
-              legal moves on your turn, you lose immediately.
+              Once all 6 pieces are placed, move any of your 3 pieces to{' '}
+              <strong>any empty square</strong> on the board. Form 3-in-a-row to win.
             </p>
           </section>
 
@@ -73,8 +71,8 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
             </h3>
             <p>
               When Swap Mode is active, each player receives <strong>1 Swap Token</strong> usable
-              only in Phase 2. Toggle Swap on, select your piece, and tap an adjacent opponent piece
-              to trade places. <strong>Illegal Swap:</strong> Swaps cannot directly win the game for
+              only in Phase 2. Toggle Swap on, select your piece, and tap any opponent piece to
+              trade places. <strong>Illegal Swap:</strong> Swaps cannot directly win the game for
               either player.
             </p>
           </section>

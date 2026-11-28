@@ -324,12 +324,12 @@ export function App() {
     }
     if (isSwapArmed) {
       return selectedCell !== null
-        ? `${turnName}: tap an adjacent opponent piece to swap`
-        : `${turnName}: select your piece to swap`;
+        ? `${turnName}: tap any opponent piece to swap`
+        : `${turnName}: select a piece to swap`;
     }
     return selectedCell !== null
-      ? `${turnName}: tap a dashed node to slide`
-      : `${turnName}: select a piece to slide`;
+      ? `${turnName}: tap any empty square to move`
+      : `${turnName}: select a piece to move`;
   }, [
     difficulty,
     gameState.currentTurn,

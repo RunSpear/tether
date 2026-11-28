@@ -33,7 +33,7 @@ export function Header({
             Tether
           </h1>
           <span className="text-[11px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#ECEAE2] border border-[#D6D3C9] text-[#5C5A54]">
-            {phase === 'placement' ? 'Place' : 'Slide'}
+            {phase === 'placement' ? 'Place' : 'Move'}
           </span>
         </div>
 
