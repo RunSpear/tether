@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import type { WorkerRequest, WorkerResponse } from './bot/botWorker';
-import { evaluateMoveQuality, getBotMove } from './bot/minimax';
+import { evaluateMoveQuality, getBotMoveWithMeta } from './bot/minimax';
 import { Board } from './components/Board';
 import { Header, type Theme } from './components/Header';
 import { MatchModal } from './components/MatchModal';
@@ -23,6 +23,7 @@ import {
 } from './engine/rules';
 import type {
   Difficulty,
+  EngineStats,
   GameMode,
   GameState,
   GridSize,
@@ -98,6 +99,11 @@ export function App() {
     createInitialState(false, 'free', 3),
   );
   const [lastMove, setLastMove] = useState<LastMoveInfo | null>(null);
+  const [engineStats, setEngineStats] = useState<EngineStats | null>(null);
+  const [botStatsByPlayer, setBotStatsByPlayer] = useState<Record<Player, EngineStats | null>>({
+    X: null,
+    O: null,
+  });
   const [stats, setStats] = useState<Record<Player, PlayerStats>>(() => createInitialStats());
   const [lastHumanEval, setLastHumanEval] = useState<MoveEvaluation | null>(null);
 
@@ -335,7 +341,32 @@ export function App() {
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const response = event.data;
 
-      if (response.type === 'bot-move-result') {
+      if (response.type === 'progress') {
+        const pending = pendingBotReqRef.current;
+        if (
+          !pending ||
+          response.requestId !== pending.requestId ||
+          response.requestId !== botRequestIdRef.current ||
+          pending.matchId !== matchIdRef.current
+        ) {
+          return;
+        }
+        const progressStats: EngineStats = {
+          depth: response.depth,
+          nodes: response.nodes,
+          score: response.score,
+          mateIn: response.mateIn,
+        };
+        const botTurn = pending.state.currentTurn;
+        setEngineStats(progressStats);
+        setBotStatsByPlayer((prev) => ({
+          ...prev,
+          [botTurn]: progressStats,
+        }));
+        return;
+      }
+
+      if (response.type === 'result') {
         const pending = pendingBotReqRef.current;
         if (
           !pending ||
@@ -346,6 +377,19 @@ export function App() {
           return;
         }
         pendingBotReqRef.current = null;
+
+        const finalStats: EngineStats = {
+          depth: response.depth,
+          nodes: response.nodes,
+          score: response.score,
+          mateIn: response.mateIn,
+        };
+        const botTurn = pending.state.currentTurn;
+        setEngineStats(finalStats);
+        setBotStatsByPlayer((prev) => ({
+          ...prev,
+          [botTurn]: finalStats,
+        }));
 
         const elapsed = performance.now() - pending.startedAt;
         const remainingDelay = Math.max(0, pending.minDelayMs - elapsed);
@@ -402,6 +446,8 @@ export function App() {
       clearPendingWork();
       setGameState(createInitialState(nextSwapMode, nextMovementMode, nextGridSize));
       setLastMove(null);
+      setEngineStats(null);
+      setBotStatsByPlayer({ X: null, O: null });
       setStats(createInitialStats());
       setLastHumanEval(null);
       setSelectedCell(null);
@@ -533,8 +579,14 @@ export function App() {
       if (matchIdRef.current !== activeMatchId || botRequestIdRef.current !== activeRequestId) {
         return;
       }
-      const botMove = getBotMove(gameState, difficulty, isBotVsBot);
-      commitBotMove(gameState, botMove);
+      const result = getBotMoveWithMeta(gameState, difficulty, isBotVsBot);
+      const botTurn = gameState.currentTurn;
+      setEngineStats(result.stats);
+      setBotStatsByPlayer((prev) => ({
+        ...prev,
+        [botTurn]: result.stats,
+      }));
+      commitBotMove(gameState, result.move);
     }, minDelayMs);
 
     return () => {
@@ -789,6 +841,7 @@ export function App() {
         }
         onToggleSwap={() => handleToggleSwapButton(player)}
         stats={stats[player]}
+        engineStats={isPlayerBot ? botStatsByPlayer[player] : null}
       />
     );
   };
@@ -855,6 +908,8 @@ export function App() {
         <Board
           gameState={gameState}
           lastMove={lastMove}
+          engineStats={engineStats}
+          showEvalBar={mode !== 'human'}
           selectedCell={effectiveSelectedCell}
           validSlideTargets={validSlideTargets}
           validSwapTargets={validSwapTargets}

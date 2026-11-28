@@ -1,10 +1,12 @@
 import type { CSSProperties } from 'react';
 import { getPhase, isCellLocked } from '../engine/rules';
-import type { GameState, LastMoveInfo, Player } from '../engine/types';
+import type { EngineStats, GameState, LastMoveInfo, Player } from '../engine/types';
 
 interface BoardProps {
   gameState: GameState;
   lastMove: LastMoveInfo | null;
+  engineStats?: EngineStats | null;
+  showEvalBar?: boolean;
   selectedCell: number | null;
   validSlideTargets: number[];
   validSwapTargets: number[];
@@ -57,6 +59,8 @@ function getLastMoveCellAccent(player: Player): string {
 export function Board({
   gameState,
   lastMove,
+  engineStats = null,
+  showEvalBar = false,
   selectedCell,
   validSlideTargets,
   validSwapTargets,
@@ -75,6 +79,17 @@ export function Board({
   const activeColor = currentTurn === 'X' ? 'var(--accent-x)' : 'var(--accent-o)';
   const isFour = gridSize === 4;
 
+  let xEvalPercent = 50;
+  if (status.state === 'won') {
+    xEvalPercent = status.winner === 'X' ? 98 : 2;
+  } else if (status.state === 'playing' && engineStats) {
+    if (engineStats.mateIn !== undefined || Math.abs(engineStats.score) >= 5000) {
+      xEvalPercent = engineStats.score >= 0 ? 98 : 2;
+    } else {
+      xEvalPercent = Math.max(2, Math.min(98, 50 + 50 * Math.tanh(engineStats.score / 180)));
+    }
+  }
+
   const boardMotionStyle = fastAnimations
     ? ({
         '--piece-glide-ms': '60ms',
@@ -85,12 +100,34 @@ export function Board({
   return (
     <div
       style={boardMotionStyle}
-      className={`w-full ${
+      className={`relative w-full ${
         compact
           ? 'max-w-[min(82vw,316px,34dvh)] sm:max-w-[min(80vw,360px,39dvh)]'
           : 'max-w-[min(86vw,340px,38dvh)] sm:max-w-[min(80vw,380px,43dvh)]'
       } aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-2.5 sm:p-3.5 transition-colors duration-150 ease-out`}
     >
+      {showEvalBar && (
+        <div
+          role="meter"
+          aria-label="Engine evaluation"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(xEvalPercent)}
+          className="pointer-events-none absolute top-0 left-3.5 right-3.5 h-[4px] rounded-b-full overflow-hidden bg-[#1F5E6B] dark:bg-[#5AB2C2]"
+        >
+          <div
+            className="h-full bg-[#B8432E] dark:bg-[#E67663]"
+            style={{
+              width: `${xEvalPercent}%`,
+              transition: 'width 320ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-0 bottom-0 left-1/2 w-px -translate-x-1/2 bg-[#F7F6F2]/75 dark:bg-[#161614]/75"
+          />
+        </div>
+      )}
       <div
         className={`grid w-full h-full ${
           isFour ? 'grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2' : 'grid-cols-3 grid-rows-3 gap-2 sm:gap-2.5'

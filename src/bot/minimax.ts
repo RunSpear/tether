@@ -1,4 +1,4 @@
-import { getBitboard4x4Move } from './bitboard4x4';
+import { getBitboard4x4MoveWithMeta } from './bitboard4x4';
 import {
   CENTER_CELLS_4,
   WIN_LINES_3,
@@ -16,6 +16,7 @@ import {
 import type {
   Board,
   Difficulty,
+  EngineStats,
   GameState,
   GridSize,
   Move,
@@ -23,6 +24,7 @@ import type {
   MoveGrade,
   MovementMode,
   Player,
+  SearchProgressCallback,
 } from '../engine/types';
 
 interface SearchNode {
@@ -436,6 +438,9 @@ function negamax(
 
   // Fast check for immediate 1-move wins before exploring deeper subtrees.
   for (let i = 0; i < legalMoves.length; i++) {
+    if (budget) {
+      budget.nodes += 1;
+    }
     const move = legalMoves[i];
     const next = applySearchMove(node, move);
     if (findWinningLine(next.board, mover, node.gridSize) !== null) {
@@ -610,6 +615,9 @@ function scoreRootMoves(
   const results: Array<{ move: Move; score: number }> = [];
 
   for (let i = 0; i < legalMoves.length; i++) {
+    if (budget) {
+      budget.nodes += 1;
+    }
     const move = legalMoves[i];
     const next = applySearchMove(node, move);
 
@@ -685,7 +693,46 @@ function opponentHasImmediateWin(node: SearchNode): boolean {
   return false;
 }
 
-export function getEasyMove(state: GameState): Move {
+export interface BotMoveResult {
+  move: Move;
+  stats: EngineStats;
+}
+
+function buildEngineStats(
+  depth: number,
+  nodes: number,
+  moverScore: number,
+  mover: Player,
+): EngineStats {
+  const normalizedScore = mover === 'X' ? moverScore : -moverScore;
+  const absScore = Math.abs(moverScore);
+  if (absScore >= FORCED_THRESHOLD) {
+    const pliesToMate = Math.max(1, WIN_BASE - absScore);
+    return {
+      depth,
+      nodes,
+      score: normalizedScore,
+      mateIn: Math.ceil(pliesToMate / 2),
+    };
+  }
+  return {
+    depth,
+    nodes,
+    score: normalizedScore,
+  };
+}
+
+function findMaxScoredValue(scored: Array<{ move: Move; score: number }>): number {
+  let maxScore = -Infinity;
+  for (let i = 0; i < scored.length; i++) {
+    if (scored[i].score > maxScore) {
+      maxScore = scored[i].score;
+    }
+  }
+  return maxScore;
+}
+
+function selectEasyMoveWithCount(state: GameState): { move: Move; legalCount: number } {
   const legalMoves = getLegalMoves(state);
   if (legalMoves.length === 0) {
     throw new Error('No legal moves available.');
@@ -703,10 +750,14 @@ export function getEasyMove(state: GameState): Move {
 
   // 10% chance to block an immediate 1-move win when a threat exists; 90% random legal move.
   if (safeMoves.length > 0 && safeMoves.length < legalMoves.length && Math.random() < 0.1) {
-    return pickRandom(safeMoves);
+    return { move: pickRandom(safeMoves), legalCount: legalMoves.length };
   }
 
-  return pickRandom(legalMoves);
+  return { move: pickRandom(legalMoves), legalCount: legalMoves.length };
+}
+
+export function getEasyMove(state: GameState): Move {
+  return selectEasyMoveWithCount(state).move;
 }
 
 function shuffle<T>(items: T[]): T[] {
@@ -718,20 +769,17 @@ function shuffle<T>(items: T[]): T[] {
   return copy;
 }
 
-export function getMediumMove(state: GameState): Move {
-  // Depth 2 search without cycle-forcing so Medium plays like a beatable casual tactician.
-  const scored = scoreRootMoves(state, 2, false);
-  if (scored.length === 0) {
-    throw new Error('No legal moves available.');
-  }
-
+function selectMediumMoveFromScored(
+  state: GameState,
+  scored: Array<{ move: Move; score: number }>,
+): { move: Move; bestScore: number } {
   const sorted = shuffle(scored).sort((a, b) => b.score - a.score);
   const bestScore = sorted[0].score;
 
   // Always take an immediate 1-move win.
   if (bestScore === WIN_BASE - 1) {
     const immediateWins = sorted.filter((s) => s.score === bestScore).map((s) => s.move);
-    return pickRandom(immediateWins);
+    return { move: pickRandom(immediateWins), bestScore };
   }
 
   const node = toSearchNode(state);
@@ -742,11 +790,20 @@ export function getMediumMove(state: GameState): Move {
 
   // 35% chance to pick the 2nd or 3rd best legal move if it doesn't hand over an immediate win.
   if (safeSecondThird.length > 0 && Math.random() < 0.35) {
-    return pickRandom(safeSecondThird);
+    return { move: pickRandom(safeSecondThird), bestScore };
   }
 
   const topMoves = sorted.filter((s) => s.score === bestScore).map((s) => s.move);
-  return pickRandom(topMoves);
+  return { move: pickRandom(topMoves), bestScore };
+}
+
+export function getMediumMove(state: GameState): Move {
+  // Depth 2 search without cycle-forcing so Medium plays like a beatable casual tactician.
+  const scored = scoreRootMoves(state, 2, false);
+  if (scored.length === 0) {
+    throw new Error('No legal moves available.');
+  }
+  return selectMediumMoveFromScored(state, scored).move;
 }
 
 export function getTuffDepth(state: GameState): number {
@@ -807,7 +864,11 @@ function pickScoredMove(
   return pickRandom(nearBest.length > 0 ? nearBest : [scored[0].move]);
 }
 
-function getTuffMove4(state: GameState, randomizeTies = false): Move {
+function getTuffMove4(
+  state: GameState,
+  randomizeTies = false,
+  onProgress?: SearchProgressCallback,
+): BotMoveResult {
   const maxDepth = getTuffDepth(state);
   const tt = new Map<string, TTEntry>();
   const node = toSearchNode(state);
@@ -817,7 +878,13 @@ function getTuffMove4(state: GameState, randomizeTies = false): Move {
   }
 
   // Always complete depth 1 without timeout so we have a guaranteed valid evaluation.
-  let bestScored = scoreRootMoves(state, 1, true, tt, orderedMoves, null);
+  const depth1Budget: SearchBudget = { nodes: 0, deadline: Infinity, timedOut: false };
+  let bestScored = scoreRootMoves(state, 1, true, tt, orderedMoves, depth1Budget);
+  let totalNodes = depth1Budget.nodes;
+  let depthCompleted = 1;
+  let currentBest = findMaxScoredValue(bestScored);
+  onProgress?.(buildEngineStats(depthCompleted, totalNodes, currentBest, state.currentTurn));
+
   const deadline = performance.now() + TUFF_4X4_BUDGET_MS;
 
   for (let depth = 2; depth <= maxDepth; depth++) {
@@ -826,12 +893,6 @@ function getTuffMove4(state: GameState, randomizeTies = false): Move {
     }
 
     // Check if depth - 1 already found a forced win.
-    let currentBest = -Infinity;
-    for (let i = 0; i < bestScored.length; i++) {
-      if (bestScored[i].score > currentBest) {
-        currentBest = bestScored[i].score;
-      }
-    }
     if (currentBest >= FORCED_THRESHOLD) {
       break;
     }
@@ -844,30 +905,95 @@ function getTuffMove4(state: GameState, randomizeTies = false): Move {
 
     const budget: SearchBudget = { nodes: 0, deadline, timedOut: false };
     const nextScored = scoreRootMoves(state, depth, true, tt, orderedMoves, budget);
+    totalNodes += budget.nodes;
     if (budget.timedOut || nextScored.length !== orderedMoves.length) {
       break;
     }
     bestScored = nextScored;
+    depthCompleted = depth;
+    currentBest = findMaxScoredValue(bestScored);
+    onProgress?.(buildEngineStats(depthCompleted, totalNodes, currentBest, state.currentTurn));
   }
 
-  return pickScoredMove(bestScored, state.moveCount, randomizeTies);
+  const move = pickScoredMove(bestScored, state.moveCount, randomizeTies);
+  return {
+    move,
+    stats: buildEngineStats(depthCompleted, totalNodes, currentBest, state.currentTurn),
+  };
 }
 
-export function getTuffMove(state: GameState, randomizeTies = false): Move {
+export function getTuffMoveWithMeta(
+  state: GameState,
+  randomizeTies = false,
+  onProgress?: SearchProgressCallback,
+): BotMoveResult {
   if (state.gridSize === 4 && state.movementMode === 'free') {
-    return getBitboard4x4Move(state, randomizeTies);
+    const result = getBitboard4x4MoveWithMeta(state, 800, 10, randomizeTies, onProgress);
+    return {
+      move: result.move,
+      stats: {
+        depth: result.depthCompleted,
+        nodes: result.nodes,
+        score: result.score,
+        mateIn: result.mateIn,
+      },
+    };
   }
 
   if (state.gridSize === 4) {
-    return getTuffMove4(state, randomizeTies);
+    return getTuffMove4(state, randomizeTies, onProgress);
   }
 
-  const scored = scoreRootMoves(state, getTuffDepth(state));
+  const depth = getTuffDepth(state);
+  const budget: SearchBudget = { nodes: 0, deadline: Infinity, timedOut: false };
+  const scored = scoreRootMoves(state, depth, true, undefined, undefined, budget);
   if (scored.length === 0) {
     throw new Error('No legal moves available.');
   }
 
-  return pickScoredMove(scored, state.moveCount, randomizeTies);
+  const bestScore = findMaxScoredValue(scored);
+  const stats = buildEngineStats(depth, budget.nodes, bestScore, state.currentTurn);
+  onProgress?.(stats);
+  return {
+    move: pickScoredMove(scored, state.moveCount, randomizeTies),
+    stats,
+  };
+}
+
+export function getTuffMove(state: GameState, randomizeTies = false): Move {
+  return getTuffMoveWithMeta(state, randomizeTies).move;
+}
+
+export function getBotMoveWithMeta(
+  state: GameState,
+  difficulty: Difficulty,
+  randomizeTies = false,
+  onProgress?: SearchProgressCallback,
+): BotMoveResult {
+  switch (difficulty) {
+    case 'Easy': {
+      const { move, legalCount } = selectEasyMoveWithCount(state);
+      const next = applySearchMove(toSearchNode(state), move);
+      const moverWon = findWinningLine(next.board, state.currentTurn, state.gridSize) !== null;
+      const moverScore = moverWon ? WIN_BASE - 1 : -evaluateStatic(next);
+      const stats = buildEngineStats(1, legalCount, moverScore, state.currentTurn);
+      onProgress?.(stats);
+      return { move, stats };
+    }
+    case 'Medium': {
+      const budget: SearchBudget = { nodes: 0, deadline: Infinity, timedOut: false };
+      const scored = scoreRootMoves(state, 2, false, undefined, undefined, budget);
+      if (scored.length === 0) {
+        throw new Error('No legal moves available.');
+      }
+      const { move, bestScore } = selectMediumMoveFromScored(state, scored);
+      const stats = buildEngineStats(2, budget.nodes, bestScore, state.currentTurn);
+      onProgress?.(stats);
+      return { move, stats };
+    }
+    case 'Tuff':
+      return getTuffMoveWithMeta(state, randomizeTies, onProgress);
+  }
 }
 
 export function getBotMove(
@@ -875,14 +1001,7 @@ export function getBotMove(
   difficulty: Difficulty,
   randomizeTies = false,
 ): Move {
-  switch (difficulty) {
-    case 'Easy':
-      return getEasyMove(state);
-    case 'Medium':
-      return getMediumMove(state);
-    case 'Tuff':
-      return getTuffMove(state, randomizeTies);
-  }
+  return getBotMoveWithMeta(state, difficulty, randomizeTies).move;
 }
 
 function classifyMoveGrade(

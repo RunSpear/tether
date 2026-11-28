@@ -8,6 +8,7 @@ import {
 import {
   evaluateMoveQuality,
   getBotMove,
+  getBotMoveWithMeta,
   getEasyMove,
   getMediumMove,
   getTuffMove,
@@ -28,7 +29,7 @@ import {
   recordEvaluation,
   resolveTiebreaker,
 } from '../rules';
-import type { Board, GameState } from '../types';
+import type { Board, EngineStats, GameState } from '../types';
 
 function makeMovementState(overrides: Partial<GameState> = {}): GameState {
   const gridSize = overrides.gridSize ?? 3;
@@ -743,5 +744,102 @@ describe('Accuracy Tiebreaker & Sound Engine', () => {
     expect(() => soundEngine.playSwap(0.5)).not.toThrow();
     expect(() => soundEngine.playWin(0.6)).not.toThrow();
     expect(() => soundEngine.playDraw(0)).not.toThrow();
+  });
+});
+
+describe('Engine Calculation Telemetry', () => {
+  it('streams depth progress once per completed depth with X-normalized scores and mateIn', () => {
+    const benchBoard: Board = [
+      'X', 'O', null, 'O',
+      null, 'X', 'O', null,
+      'X', null, 'O', 'X',
+      null, 'O', 'X', null,
+    ];
+    const benchFree = makeMovementState({
+      gridSize: 4,
+      movementMode: 'free',
+      board: benchBoard,
+      moveCount: 10,
+      currentTurn: 'X',
+    });
+
+    const progressUpdates: EngineStats[] = [];
+    const result = getBitboard4x4MoveWithMeta(benchFree, 180, 6, false, (stats) => {
+      progressUpdates.push(stats);
+    });
+
+    expect(progressUpdates.length).toBeGreaterThanOrEqual(1);
+    expect(progressUpdates.length).toBe(result.depthCompleted);
+    for (let i = 0; i < progressUpdates.length; i++) {
+      expect(progressUpdates[i].depth).toBe(i + 1);
+      expect(progressUpdates[i].nodes).toBeGreaterThan(0);
+    }
+    const last = progressUpdates[progressUpdates.length - 1];
+    expect(last.depth).toBe(result.depthCompleted);
+    expect(result.nodes).toBeGreaterThanOrEqual(last.nodes);
+    expect(last.score).toBe(result.score);
+
+    // Immediate win for O should report a negative score from X's perspective with mateIn = 1.
+    const oWinBoard: Board = [
+      'O', 'O', 'O', null,
+      'X', 'X', null, null,
+      'X', null, 'O', null,
+      'X', null, 'O', 'X',
+    ];
+    const oWinState = makeMovementState({
+      gridSize: 4,
+      movementMode: 'free',
+      board: oWinBoard,
+      moveCount: 10,
+      currentTurn: 'O',
+    });
+    const oWinRes = getBitboard4x4MoveWithMeta(oWinState, 120, 4, false);
+    expect(oWinRes.score).toBeLessThan(0);
+    expect(oWinRes.mateIn).toBe(1);
+  });
+
+  it('returns EngineStats across Easy, Medium, and Tuff (3x3 & 4x4 FIFO) with X normalization', () => {
+    const oWin3 = makeMovementState({
+      board: ['O', 'O', null, 'X', 'X', 'O', null, 'X', null],
+      currentTurn: 'O',
+    });
+
+    const tuff3 = getBotMoveWithMeta(oWin3, 'Tuff');
+    expect(tuff3.move).toEqual({ type: 'slide', from: 5, to: 2 });
+    expect(tuff3.stats.score).toBeLessThan(0);
+    expect(tuff3.stats.mateIn).toBe(1);
+    expect(tuff3.stats.nodes).toBeGreaterThan(0);
+
+    const med3 = getBotMoveWithMeta(oWin3, 'Medium');
+    expect(med3.stats.depth).toBe(2);
+    expect(med3.stats.score).toBeLessThan(0);
+    expect(med3.stats.mateIn).toBe(1);
+
+    const easy3 = getBotMoveWithMeta(oWin3, 'Easy');
+    expect(easy3.stats.depth).toBe(1);
+    expect(easy3.stats.nodes).toBeGreaterThan(0);
+
+    const benchFifo4 = makeMovementState({
+      gridSize: 4,
+      movementMode: 'fifo',
+      board: [
+        'X', 'O', null, 'O',
+        null, 'X', 'O', null,
+        'X', null, 'O', 'X',
+        null, 'O', 'X', null,
+      ],
+      xQueue: [0, 5, 8, 11, 14],
+      oQueue: [1, 3, 6, 10, 13],
+      moveCount: 10,
+      currentTurn: 'X',
+    });
+
+    const fifoProgress: EngineStats[] = [];
+    const fifoRes = getBotMoveWithMeta(benchFifo4, 'Tuff', false, (s) => fifoProgress.push(s));
+    expect(fifoProgress.length).toBeGreaterThanOrEqual(1);
+    const lastFifo = fifoProgress[fifoProgress.length - 1];
+    expect(lastFifo.depth).toBe(fifoRes.stats.depth);
+    expect(lastFifo.score).toBe(fifoRes.stats.score);
+    expect(fifoRes.stats.nodes).toBeGreaterThanOrEqual(lastFifo.nodes);
   });
 });

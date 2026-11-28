@@ -1,6 +1,6 @@
-import type { Difficulty, GameState, Move, MoveEvaluation } from '../engine/types';
-import { getBitboard4x4Move } from './bitboard4x4';
-import { evaluateMoveQuality, getBotMove } from './minimax';
+import type { Difficulty, EngineStats, GameState, Move, MoveEvaluation } from '../engine/types';
+import { getBitboard4x4MoveWithMeta } from './bitboard4x4';
+import { evaluateMoveQuality, getBotMoveWithMeta } from './minimax';
 
 export type WorkerRequest =
   | {
@@ -19,9 +19,21 @@ export type WorkerRequest =
 
 export type WorkerResponse =
   | {
-      type: 'bot-move-result';
+      type: 'progress';
+      requestId: number;
+      depth: number;
+      nodes: number;
+      score: number;
+      mateIn?: number;
+    }
+  | {
+      type: 'result';
       requestId: number;
       move: Move;
+      depth: number;
+      nodes: number;
+      score: number;
+      mateIn?: number;
     }
   | {
       type: 'evaluate-move-result';
@@ -41,15 +53,42 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     if (payload.type === 'bot-move') {
       const { requestId, state, difficulty, randomizeTies } = payload;
       const jitter = Boolean(randomizeTies);
-      const move =
-        difficulty === 'Tuff' && state.gridSize === 4 && state.movementMode === 'free'
-          ? getBitboard4x4Move(state, jitter)
-          : getBotMove(state, difficulty, jitter);
+      const onProgress = (stats: EngineStats) => {
+        const progressMsg: WorkerResponse = {
+          type: 'progress',
+          requestId,
+          depth: stats.depth,
+          nodes: stats.nodes,
+          score: stats.score,
+          mateIn: stats.mateIn,
+        };
+        self.postMessage(progressMsg);
+      };
 
+      if (difficulty === 'Tuff' && state.gridSize === 4 && state.movementMode === 'free') {
+        const result = getBitboard4x4MoveWithMeta(state, 800, 10, jitter, onProgress);
+        const response: WorkerResponse = {
+          type: 'result',
+          requestId,
+          move: result.move,
+          depth: result.depthCompleted,
+          nodes: result.nodes,
+          score: result.score,
+          mateIn: result.mateIn,
+        };
+        self.postMessage(response);
+        return;
+      }
+
+      const result = getBotMoveWithMeta(state, difficulty, jitter, onProgress);
       const response: WorkerResponse = {
-        type: 'bot-move-result',
+        type: 'result',
         requestId,
-        move,
+        move: result.move,
+        depth: result.stats.depth,
+        nodes: result.stats.nodes,
+        score: result.stats.score,
+        mateIn: result.stats.mateIn,
       };
       self.postMessage(response);
       return;

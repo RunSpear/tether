@@ -1,5 +1,5 @@
 import { findWinningLine, getOpponent, getPhase } from '../engine/rules';
-import type { GameState, Move } from '../engine/types';
+import type { EngineStats, GameState, Move, SearchProgressCallback } from '../engine/types';
 
 export const WIN_MASKS: readonly number[] = [
   // Rows
@@ -597,6 +597,7 @@ function scoreBitboardRoot(
   let bestSoFar = -INF;
 
   for (let i = 0; i < rootCount; i++) {
+    ctx.nodes++;
     const code = rootMoves[i];
     const to = code & 0x0f;
     const from = (code >>> 4) & 0x1f;
@@ -686,10 +687,46 @@ function scoreBitboardRoot(
   return true;
 }
 
+function findMaxRootScore(scores: Int32Array, count: number): number {
+  let maxScore = -INF;
+  for (let i = 0; i < count; i++) {
+    if (scores[i] > maxScore) {
+      maxScore = scores[i];
+    }
+  }
+  return maxScore;
+}
+
+function buildBitboardStats(
+  depth: number,
+  nodes: number,
+  moverScore: number,
+  turnIsX: boolean,
+): EngineStats {
+  const normalizedScore = turnIsX ? moverScore : -moverScore;
+  const absScore = Math.abs(moverScore);
+  if (absScore >= FORCED_THRESHOLD) {
+    const pliesToMate = Math.max(1, WIN_BASE - absScore);
+    return {
+      depth,
+      nodes,
+      score: normalizedScore,
+      mateIn: Math.ceil(pliesToMate / 2),
+    };
+  }
+  return {
+    depth,
+    nodes,
+    score: normalizedScore,
+  };
+}
+
 export interface BitboardSearchResult {
   move: Move;
   depthCompleted: number;
   nodes: number;
+  score: number;
+  mateIn?: number;
 }
 
 export function getBitboard4x4MoveWithMeta(
@@ -697,6 +734,7 @@ export function getBitboard4x4MoveWithMeta(
   timeBudgetMs = 800,
   maxDepth = 10,
   randomizeTies = false,
+  onProgress?: SearchProgressCallback,
 ): BitboardSearchResult {
   if (state.gridSize !== 4 || state.movementMode !== 'free') {
     throw new Error('Bitboard search only supports 4x4 Free mode.');
@@ -750,6 +788,8 @@ export function getBitboard4x4MoveWithMeta(
     0,
   );
   let depthCompleted = 1;
+  let currentBest = findMaxRootScore(bestScores, rootCount);
+  onProgress?.(buildBitboardStats(depthCompleted, ctx.nodes, currentBest, turnIsX));
 
   const deadline = performance.now() + timeBudgetMs;
   ctx.deadline = deadline;
@@ -760,12 +800,6 @@ export function getBitboard4x4MoveWithMeta(
       break;
     }
 
-    let currentBest = -INF;
-    for (let i = 0; i < rootCount; i++) {
-      if (bestScores[i] > currentBest) {
-        currentBest = bestScores[i];
-      }
-    }
     if (currentBest >= FORCED_THRESHOLD) {
       break;
     }
@@ -815,14 +849,11 @@ export function getBitboard4x4MoveWithMeta(
       bestScores[i] = nextScores[i];
     }
     depthCompleted = depth;
+    currentBest = findMaxRootScore(bestScores, rootCount);
+    onProgress?.(buildBitboardStats(depthCompleted, ctx.nodes, currentBest, turnIsX));
   }
 
-  let topScore = -INF;
-  for (let i = 0; i < rootCount; i++) {
-    if (bestScores[i] > topScore) {
-      topScore = bestScores[i];
-    }
-  }
+  const topScore = currentBest;
 
   let chosenCode = rootMoves[0];
 
@@ -887,7 +918,14 @@ export function getBitboard4x4MoveWithMeta(
     }
   }
 
-  return { move, depthCompleted, nodes: ctx.nodes };
+  const finalStats = buildBitboardStats(depthCompleted, ctx.nodes, topScore, turnIsX);
+  return {
+    move,
+    depthCompleted,
+    nodes: ctx.nodes,
+    score: finalStats.score,
+    mateIn: finalStats.mateIn,
+  };
 }
 
 export function getBitboard4x4Move(state: GameState, randomizeTies = false): Move {

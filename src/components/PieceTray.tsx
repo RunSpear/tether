@@ -1,5 +1,5 @@
 import { getAccuracyPercent } from '../engine/rules';
-import type { Phase, Player, PlayerStats } from '../engine/types';
+import type { EngineStats, Phase, Player, PlayerStats } from '../engine/types';
 
 interface PieceTrayProps {
   player: Player;
@@ -16,6 +16,27 @@ interface PieceTrayProps {
   canArmSwap: boolean;
   onToggleSwap: () => void;
   stats: PlayerStats;
+  engineStats?: EngineStats | null;
+}
+
+function formatNodes(nodes: number): string {
+  if (nodes < 1000) return `${nodes}`;
+  if (nodes < 100_000) return `${(nodes / 1000).toFixed(1)}k`;
+  if (nodes < 1_000_000) return `${Math.round(nodes / 1000)}k`;
+  return `${(nodes / 1_000_000).toFixed(2)}M`;
+}
+
+function formatTelemetry(stats: EngineStats, player: Player): string {
+  let evalLabel: string;
+  if (stats.mateIn !== undefined) {
+    const isAdvantage = player === 'X' ? stats.score > 0 : stats.score < 0;
+    evalLabel = isAdvantage ? `Forced win in ${stats.mateIn}` : `Mate in ${stats.mateIn}`;
+  } else {
+    const scaled = stats.score / 50;
+    const absStr = Math.abs(scaled).toFixed(1);
+    evalLabel = absStr === '0.0' ? '0.0' : scaled > 0 ? `+${absStr}` : `-${absStr}`;
+  }
+  return `Depth ${stats.depth} · ${formatNodes(stats.nodes)} nodes · ${evalLabel}`;
 }
 
 export function PieceTray({
@@ -33,6 +54,7 @@ export function PieceTray({
   canArmSwap,
   onToggleSwap,
   stats,
+  engineStats = null,
 }: PieceTrayProps) {
   const isX = player === 'X';
   const accentText = isX
@@ -76,8 +98,18 @@ export function PieceTray({
             </span>
           )}
           {isBot && (
-            <span className="text-[11px] text-[#5C5A54] dark:text-[#A3A096] leading-tight">
-              {isActive ? (isPaused ? 'Paused' : 'Thinking...') : 'Automated'}
+            <span
+              className={`text-[10px] sm:text-[11px] text-[#5C5A54] dark:text-[#A3A096] leading-tight truncate ${
+                engineStats && !(isActive && isPaused) ? 'font-mono tabular-nums' : ''
+              }`}
+            >
+              {isActive && isPaused
+                ? 'Paused'
+                : engineStats
+                  ? formatTelemetry(engineStats, player)
+                  : isActive
+                    ? 'Thinking...'
+                    : 'Automated'}
             </span>
           )}
         </div>

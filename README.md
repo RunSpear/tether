@@ -30,7 +30,7 @@ Tether splits each match into two distinct phases so the board never fills up in
 
 ## Bot Engine & Tactical Scoring
 
-All bot searches and move evaluations run locally inside a dedicated **Web Worker** (`src/bot/botWorker.ts`) with zero external APIs, keeping the main UI thread responsive at all times.
+All bot searches and move evaluations run locally inside a dedicated **Web Worker** (`src/bot/botWorker.ts`) with zero external APIs, keeping the main UI thread responsive at all times and streaming per-depth telemetry (`depth`, `nodes`, X-normalized `score`, and `mateIn`) once per completed iterative-deepening iteration with zero per-node overhead.
 
 - **Easy:** Plays random legal moves 90% of the time with a 10% chance of blocking immediate 1-move threats.
 - **Medium:** Depth-limited Minimax (depth 2, cycle-forcing disabled) with a 35% chance of picking safe 2nd or 3rd best moves.
@@ -47,6 +47,7 @@ All bot searches and move evaluations run locally inside a dedicated **Web Worke
 
 - **Procedural Web Audio Engine (`src/audio/soundEngine.ts`):** Zero external audio files. Lazily unlocks `AudioContext` on the first user gesture and synthesizes a cycling low-pass filtered pentatonic/major-7th ambient pad (`~0.08` gain with smooth crossfades) alongside crisp tactile SFX for placements/moves, swaps, wins, and draws. SFX scale down cleanly in `Bot vs Bot` mode (skipping per-move clicks on `Fast` speed), and a header Mute/Unmute button persists preferences to `localStorage`.
 - **Last-Move Ghost Imprint & GPU Micro-Animations:** Every vacated `from` cell shows a subtle dashed color-matched ghost silhouette until the next move replaces it, paired with a soft rim accent on the destination square. Placements pop (`140ms`), moves glide smoothly across the grid (`180ms`), swaps glide both pieces simultaneously, winning lines pulse softly, and `Fast` simulations tighten animations to `60ms`—all using GPU-composited `transform`/`opacity` keyframes with `prefers-reduced-motion` support and zero input delay.
+- **Live Engine Telemetry & 4px Eval Bar:** Bot trays display a single-line monospace readout (`Depth 8 · 184k nodes · +1.4`, or `Forced win in N` / `Mate in N`) updated per completed depth without layout shift, paired with a `4px`-thin horizontal Eval Bar along the top edge of the board (`50 + 50 * tanh(score / 180)`, clamped to `98%` / `2%` on forced wins, hidden in `vs Human` mode).
 
 ---
 
@@ -63,11 +64,11 @@ src/
 │       └── game.test.ts      # Vitest suite covering 3x3/4x4, Bot vs Bot jitter, audio & tiebreaker
 ├── bot/
 │   ├── bitboard4x4.ts        # Allocation-free 16-bit bitboard engine for 4x4 Free (Tuff)
-│   ├── botWorker.ts          # Module Web Worker for off-thread bot search and move grading
+│   ├── botWorker.ts          # Module Web Worker streaming depth telemetry & move grading
 │   └── minimax.ts            # Easy, Medium, Tuff (Alpha-Beta + TT + 4x4 FIFO ID) & move grader
 ├── components/
-│   ├── Board.tsx             # Responsive 3x3/4x4 grid, ghost imprints, GPU glides & win pulse
-│   ├── PieceTray.tsx         # 3- or 5-slot inventory trays and Swap Token toggle
+│   ├── Board.tsx             # Responsive 3x3/4x4 grid, 4px Eval Bar, ghost imprints & glides
+│   ├── PieceTray.tsx         # 3- or 5-slot trays, Swap toggle & monospace engine telemetry
 │   ├── Header.tsx            # Board size, mode/difficulty/X-O, Free/FIFO, Swap, mute & theme controls
 │   ├── MatchModal.tsx        # End-game summary and Accuracy % / Tactical Score breakdown
 │   └── RulesModal.tsx        # Concise in-game rules reference

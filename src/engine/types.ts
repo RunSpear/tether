@@ -53,6 +53,15 @@ export interface TiebreakerResult {
   reason: 'tiebreaker' | 'true-draw';
 }
 
+export interface EngineStats {
+  depth: number;
+  nodes: number;
+  score: number;
+  mateIn?: number;
+}
+
+export type SearchProgressCallback = (stats: EngineStats) => void;
+
 export interface GameState {
   board: Board;
   gridSize: GridSize;
