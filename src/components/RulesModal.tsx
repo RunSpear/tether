@@ -19,17 +19,17 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1B18]/35 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1B18]/35 dark:bg-black/60 p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="rules-modal-title"
     >
       <div
-        className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-2xl bg-[#F7F6F2] border border-[#D6D3C9] p-5 text-[#1C1B18]"
+        className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-2xl bg-[#F7F6F2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-5 text-[#1C1B18] dark:text-[#F2F0EA]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#D6D3C9]">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#D6D3C9] dark:border-[#36342F]">
           <h2 id="rules-modal-title" className="font-editorial text-xl font-semibold">
             How to Play Tether
           </h2>
@@ -37,15 +37,15 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close rules"
-            className="min-w-[40px] min-h-[40px] rounded-lg border border-[#D6D3C9] hover:bg-[#ECEAE2] text-sm font-semibold flex items-center justify-center cursor-pointer"
+            className="min-w-[40px] min-h-[40px] rounded-lg border border-[#D6D3C9] dark:border-[#36342F] hover:bg-[#ECEAE2] dark:hover:bg-[#161614] text-sm font-semibold flex items-center justify-center cursor-pointer transition-colors duration-150 ease-out"
           >
             ✕
           </button>
         </div>
 
-        <div className="mt-4 space-y-3.5 text-sm leading-relaxed text-[#1C1B18]">
+        <div className="mt-4 space-y-3.5 text-sm leading-relaxed text-[#1C1B18] dark:text-[#F2F0EA]">
           <section>
-            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] dark:text-[#A3A096] mb-1">
               1. Placement (Phase 1)
             </h3>
             <p>
@@ -56,7 +56,7 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
           </section>
 
           <section>
-            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] dark:text-[#A3A096] mb-1">
               2. Free Movement (Phase 2)
             </h3>
             <p>
@@ -66,7 +66,7 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
           </section>
 
           <section>
-            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] dark:text-[#A3A096] mb-1">
               3. Swap Mode (Optional)
             </h3>
             <p>
@@ -78,7 +78,7 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
           </section>
 
           <section>
-            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] mb-1">
+            <h3 className="font-semibold text-xs uppercase tracking-wider text-[#5C5A54] dark:text-[#A3A096] mb-1">
               4. 3× Repetition &amp; Tactical Tiebreaker
             </h3>
             <p>
@@ -94,7 +94,7 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 w-full min-h-[48px] rounded-xl bg-[#1C1B18] text-[#F7F6F2] text-sm font-medium hover:opacity-90 transition-opacity duration-150 ease-out cursor-pointer"
+          className="mt-5 w-full min-h-[48px] rounded-xl bg-[#1C1B18] dark:bg-[#F2F0EA] text-[#F7F6F2] dark:text-[#161614] text-sm font-medium hover:opacity-90 transition-opacity duration-150 ease-out cursor-pointer"
         >
           Back to Board
         </button>

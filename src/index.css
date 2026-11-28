@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --bg-page: #F7F6F2;
@@ -8,6 +9,18 @@
   --text-muted: #5C5A54;
   --accent-x: #B8432E;
   --accent-o: #1F5E6B;
+  --piece-glyph: #F7F6F2;
+}
+
+.dark {
+  --bg-page: #161614;
+  --bg-surface: #22211E;
+  --border-grid: #36342F;
+  --text-primary: #F2F0EA;
+  --text-muted: #A3A096;
+  --accent-x: #E67663;
+  --accent-o: #5AB2C2;
+  --piece-glyph: #161614;
 }
 
 @layer base {

@@ -31,13 +31,17 @@ export function PieceTray({
   stats,
 }: PieceTrayProps) {
   const isX = player === 'X';
-  const accentText = isX ? 'text-[#B8432E]' : 'text-[#1F5E6B]';
-  const accentBg = isX ? 'bg-[#B8432E]' : 'bg-[#1F5E6B]';
+  const accentText = isX
+    ? 'text-[#B8432E] dark:text-[#E67663]'
+    : 'text-[#1F5E6B] dark:text-[#5AB2C2]';
+  const accentBg = isX
+    ? 'bg-[#B8432E] dark:bg-[#E67663]'
+    : 'bg-[#1F5E6B] dark:bg-[#5AB2C2]';
   const activeBorder = isActive
     ? isX
-      ? 'border-[#B8432E]/70 bg-[#ECEAE2]'
-      : 'border-[#1F5E6B]/70 bg-[#ECEAE2]'
-    : 'border-[#D6D3C9] bg-[#ECEAE2]/55';
+      ? 'border-[#B8432E]/70 dark:border-[#E67663]/75 bg-[#ECEAE2] dark:bg-[#22211E]'
+      : 'border-[#1F5E6B]/70 dark:border-[#5AB2C2]/75 bg-[#ECEAE2] dark:bg-[#22211E]'
+    : 'border-[#D6D3C9] dark:border-[#36342F] bg-[#ECEAE2]/55 dark:bg-[#22211E]/60';
 
   const accuracy = stats.movesEvaluated > 0 ? getAccuracyPercent(stats) : null;
 
@@ -48,14 +52,14 @@ export function PieceTray({
       <div className="flex items-center gap-2 min-w-0">
         <span
           aria-hidden="true"
-          className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-[11px] font-bold text-[#F7F6F2] ${accentBg}`}
+          className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-[11px] font-bold text-[#F7F6F2] dark:text-[#161614] ${accentBg}`}
         >
           {player}
         </span>
 
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs sm:text-sm font-semibold text-[#1C1B18] truncate">
+            <span className="text-xs sm:text-sm font-semibold text-[#1C1B18] dark:text-[#F2F0EA] truncate">
               {label}
             </span>
             {isActive && (
@@ -63,12 +67,12 @@ export function PieceTray({
             )}
           </div>
           {!isBot && accuracy !== null && (
-            <span className="text-[11px] text-[#5C5A54] tabular-nums leading-tight">
+            <span className="text-[11px] text-[#5C5A54] dark:text-[#A3A096] tabular-nums leading-tight">
               Accuracy {accuracy}%
             </span>
           )}
           {isBot && (
-            <span className="text-[11px] text-[#5C5A54] leading-tight">
+            <span className="text-[11px] text-[#5C5A54] dark:text-[#A3A096] leading-tight">
               {isActive ? 'Thinking...' : 'Automated'}
             </span>
           )}
@@ -88,7 +92,7 @@ export function PieceTray({
                 className={`w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full transition-all duration-150 ease-out ${
                   filled
                     ? `${accentBg} scale-100`
-                    : 'border border-dashed border-[#D6D3C9] bg-[#F7F6F2]/60 scale-90'
+                    : 'border border-dashed border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2]/60 dark:bg-[#161614]/60 scale-90'
                 }`}
               />
             );
@@ -103,14 +107,14 @@ export function PieceTray({
             aria-pressed={isSwapArmed}
             className={`min-h-[34px] px-2.5 rounded-full text-[11px] font-medium border transition-all duration-150 ease-out flex items-center gap-1 ${
               !hasSwap
-                ? 'border-[#D6D3C9] bg-[#F7F6F2]/60 text-[#5C5A54]/60 cursor-not-allowed line-through'
+                ? 'border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2]/60 dark:bg-[#161614]/60 text-[#5C5A54]/60 dark:text-[#A3A096]/55 cursor-not-allowed line-through'
                 : phase === 'placement'
-                  ? 'border-[#D6D3C9] bg-[#F7F6F2]/70 text-[#5C5A54] cursor-not-allowed'
+                  ? 'border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2]/70 dark:bg-[#161614]/70 text-[#5C5A54] dark:text-[#A3A096] cursor-not-allowed'
                   : isSwapArmed
-                    ? `${accentBg} border-transparent text-[#F7F6F2] cursor-pointer`
+                    ? `${accentBg} border-transparent text-[#F7F6F2] dark:text-[#161614] cursor-pointer`
                     : canArmSwap && !isBot
-                      ? `border-[#D6D3C9] bg-[#F7F6F2] ${accentText} hover:bg-[#ECEAE2] cursor-pointer`
-                      : 'border-[#D6D3C9] bg-[#F7F6F2]/70 text-[#5C5A54] cursor-not-allowed'
+                      ? `border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2] dark:bg-[#161614] ${accentText} hover:bg-[#ECEAE2] dark:hover:bg-[#22211E] cursor-pointer`
+                      : 'border-[#D6D3C9] dark:border-[#36342F] bg-[#F7F6F2]/70 dark:bg-[#161614]/70 text-[#5C5A54] dark:text-[#A3A096] cursor-not-allowed'
             }`}
             title={
               !hasSwap

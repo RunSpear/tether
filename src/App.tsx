@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateMoveQuality, getBotMove } from './bot/minimax';
 import { Board } from './components/Board';
-import { Header } from './components/Header';
+import { Header, type Theme } from './components/Header';
 import { MatchModal } from './components/MatchModal';
 import { PieceTray } from './components/PieceTray';
 import { RulesModal } from './components/RulesModal';
@@ -32,8 +32,25 @@ interface PendingEval {
 }
 
 const BOT_DELAY_MS = 360;
+const THEME_STORAGE_KEY = 'tether-theme';
+
+function getInitialTheme(): Theme {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') {
+      return saved;
+    }
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  return 'light';
+}
 
 export function App() {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [mode, setMode] = useState<GameMode>('bot');
   const [difficulty, setDifficulty] = useState<Difficulty>('Medium');
   const [swapMode, setSwapMode] = useState<boolean>(false);
@@ -55,6 +72,19 @@ export function App() {
   const phase = getPhase(gameState);
   const isFinished = gameState.status.state !== 'playing';
   const isBotTurn = mode === 'bot' && gameState.currentTurn === 'O' && !isFinished;
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   const clearPendingEvaluations = useCallback(() => {
     if (evalTimerRef.current !== null) {
@@ -348,34 +378,39 @@ export function App() {
     gameState.status.state === 'playing' && gameState.currentStateRepetition === 2;
 
   return (
-    <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden bg-[#F7F6F2] text-[#1C1B18] flex flex-col items-center justify-between px-3 py-2.5 sm:px-5 sm:py-4 gap-2">
+    <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] flex flex-col items-center justify-between px-3 py-2.5 sm:px-5 sm:py-4 gap-2 transition-colors duration-150 ease-out">
       <Header
         mode={mode}
         difficulty={difficulty}
         swapMode={swapMode}
         phase={phase}
+        theme={theme}
         onModeChange={handleModeChange}
         onDifficultyChange={handleDifficultyChange}
         onToggleSwapMode={handleToggleSwapMode}
         onReset={() => resetMatch(swapMode)}
         onOpenRules={() => setIsRulesOpen(true)}
+        onToggleTheme={handleToggleTheme}
       />
 
       <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-center gap-2 sm:gap-2.5">
         {/* Status strip */}
         <div className="w-full max-w-[420px] min-h-[28px] flex items-center justify-between gap-2 px-1">
-          <p className="text-xs sm:text-sm font-medium text-[#1C1B18] truncate" aria-live="polite">
+          <p
+            className="text-xs sm:text-sm font-medium text-[#1C1B18] dark:text-[#F2F0EA] truncate"
+            aria-live="polite"
+          >
             {statusText}
           </p>
 
           <div className="flex items-center gap-1.5 shrink-0">
             {showRepetitionWarning && (
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ECEAE2] border border-[#B8432E]/40 text-[#B8432E] tabular-nums">
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ECEAE2] dark:bg-[#22211E] border border-[#B8432E]/40 dark:border-[#E67663]/50 text-[#B8432E] dark:text-[#E67663] tabular-nums">
                 Repetition 2/3
               </span>
             )}
             {lastHumanEval && !showRepetitionWarning && !isFinished && (
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ECEAE2] border border-[#D6D3C9] text-[#5C5A54] tabular-nums">
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] text-[#5C5A54] dark:text-[#A3A096] tabular-nums">
                 {lastHumanEval.grade} +{lastHumanEval.points}
               </span>
             )}
@@ -383,7 +418,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setIsMatchModalOpen(true)}
-                className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#1C1B18] text-[#F7F6F2] cursor-pointer"
+                className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#1C1B18] dark:bg-[#F2F0EA] text-[#F7F6F2] dark:text-[#161614] cursor-pointer"
               >
                 Summary
               </button>

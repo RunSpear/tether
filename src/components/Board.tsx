@@ -23,11 +23,11 @@ export function Board({
   const phase = getPhase(gameState);
   const { board, currentTurn, status, lastMove } = gameState;
   const winningLine = status.state === 'won' ? status.winningLine : null;
-  const activeColor = currentTurn === 'X' ? '#B8432E' : '#1F5E6B';
+  const activeColor = currentTurn === 'X' ? 'var(--accent-x)' : 'var(--accent-o)';
   const centerLocked = isCenterLocked(gameState);
 
   return (
-    <div className="w-full max-w-[min(86vw,348px,42dvh)] sm:max-w-[min(80vw,390px,46dvh)] aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] border border-[#D6D3C9] p-2.5 sm:p-3.5">
+    <div className="w-full max-w-[min(86vw,348px,42dvh)] sm:max-w-[min(80vw,390px,46dvh)] aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-2.5 sm:p-3.5 transition-colors duration-150 ease-out">
       <div className="grid grid-cols-3 grid-rows-3 gap-2 sm:gap-2.5 w-full h-full">
         {board.map((cell, index) => {
           const isTurn1Locked = centerLocked && index === 4;
@@ -71,20 +71,20 @@ export function Board({
               disabled={!isClickable}
               onClick={() => onCellClick(index)}
               aria-label={`Row ${row}, Column ${col}, ${stateDesc}`}
-              className={`group relative flex items-center justify-center w-full h-full min-w-[48px] min-h-[48px] rounded-xl p-2 sm:p-2.5 transition-all duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1B18] ${
+              className={`group relative flex items-center justify-center w-full h-full min-w-[48px] min-h-[48px] rounded-xl p-2 sm:p-2.5 transition-all duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1B18] dark:focus-visible:ring-[#F2F0EA] ${
                 isTurn1Locked
-                  ? 'bg-[#E3E0D6] border border-dashed border-[#5C5A54]/45'
+                  ? 'bg-[#E3E0D6] dark:bg-[#1C1B18] border border-dashed border-[#5C5A54]/45 dark:border-[#A3A096]/40'
                   : isMoveTarget
-                    ? 'bg-[#F7F6F2] border-2 border-dashed border-[#1C1B18]/45'
+                    ? 'bg-[#F7F6F2] dark:bg-[#161614] border-2 border-dashed border-[#1C1B18]/45 dark:border-[#F2F0EA]/40'
                     : isPlacementTarget
-                      ? 'bg-[#F7F6F2] border border-[#D6D3C9] hover:border-[#1C1B18]/40'
-                      : 'bg-[#F7F6F2] border border-[#D6D3C9]'
+                      ? 'bg-[#F7F6F2] dark:bg-[#161614] border border-[#D6D3C9] dark:border-[#36342F] hover:border-[#1C1B18]/40 dark:hover:border-[#F2F0EA]/45'
+                      : 'bg-[#F7F6F2] dark:bg-[#161614] border border-[#D6D3C9] dark:border-[#36342F]'
               } ${isClickable ? 'cursor-pointer' : 'cursor-default'}`}
             >
               {/* Round 1 center lock indicator */}
               {isTurn1Locked && (
                 <svg
-                  className="w-5 h-5 sm:w-6 sm:h-6 text-[#5C5A54]"
+                  className="w-5 h-5 sm:w-6 sm:h-6 text-[#5C5A54] dark:text-[#A3A096]"
                   viewBox="0 0 20 20"
                   fill="none"
                   stroke="currentColor"
@@ -102,29 +102,37 @@ export function Board({
               {isMoveTarget && (
                 <span
                   className="w-2.5 h-2.5 rounded-full transition-transform duration-150 ease-out group-hover:scale-125"
-                  style={{ backgroundColor: activeColor, opacity: 0.45 }}
+                  style={{ backgroundColor: activeColor, opacity: 0.5 }}
                 />
               )}
               {isPlacementTarget && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#1C1B18]/15 group-hover:bg-[#1C1B18]/35 transition-colors duration-150 ease-out" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1C1B18]/15 dark:bg-[#F2F0EA]/18 group-hover:bg-[#1C1B18]/35 dark:group-hover:bg-[#F2F0EA]/40 transition-colors duration-150 ease-out" />
               )}
 
               {/* Placed Piece */}
               {cell !== null && (
                 <span
                   className={`animate-piece-in relative flex items-center justify-center w-full h-full rounded-full transition-all duration-150 ease-out ${
-                    cell === 'X' ? 'bg-[#B8432E]' : 'bg-[#1F5E6B]'
-                  } ${isSelected ? 'ring-3 ring-[#1C1B18] ring-offset-2 ring-offset-[#F7F6F2] scale-105' : ''} ${
-                    isSwapTarget
-                      ? 'ring-2 ring-dashed ring-[#1C1B18] ring-offset-2 ring-offset-[#F7F6F2] scale-105'
+                    cell === 'X'
+                      ? 'bg-[#B8432E] dark:bg-[#E67663]'
+                      : 'bg-[#1F5E6B] dark:bg-[#5AB2C2]'
+                  } ${
+                    isSelected
+                      ? 'ring-3 ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105'
                       : ''
-                  } ${isWinningCell ? 'ring-3 ring-[#1C1B18] ring-offset-2 ring-offset-[#F7F6F2] scale-105' : ''} ${
-                    isDimmedByWin ? 'opacity-45' : 'opacity-100'
-                  }`}
+                  } ${
+                    isSwapTarget
+                      ? 'ring-2 ring-dashed ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105'
+                      : ''
+                  } ${
+                    isWinningCell
+                      ? 'ring-3 ring-[#1C1B18] dark:ring-[#F2F0EA] ring-offset-2 ring-offset-[#F7F6F2] dark:ring-offset-[#161614] scale-105'
+                      : ''
+                  } ${isDimmedByWin ? 'opacity-40' : 'opacity-100'}`}
                 >
                   {cell === 'X' ? (
                     <svg
-                      className="w-[46%] h-[46%] text-[#F7F6F2]"
+                      className="w-[46%] h-[46%] text-[#F7F6F2] dark:text-[#161614]"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -136,7 +144,7 @@ export function Board({
                     </svg>
                   ) : (
                     <svg
-                      className="w-[48%] h-[48%] text-[#F7F6F2]"
+                      className="w-[48%] h-[48%] text-[#F7F6F2] dark:text-[#161614]"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -149,7 +157,7 @@ export function Board({
 
                   {isLastDestination && !isSelected && status.state === 'playing' && (
                     <span
-                      className="absolute -bottom-1 w-1.5 h-1.5 rounded-full bg-[#1C1B18]/50"
+                      className="absolute -bottom-1 w-1.5 h-1.5 rounded-full bg-[#1C1B18]/50 dark:bg-[#F2F0EA]/65"
                       aria-hidden="true"
                     />
                   )}
