@@ -524,17 +524,21 @@ export function recordEvaluation(
   };
 }
 
+export function getExactAccuracyPercent(playerStats: PlayerStats): number {
+  if (playerStats.maxPoints === 0) return 0;
+  return (playerStats.points / playerStats.maxPoints) * 100;
+}
+
 export function getAccuracyPercent(playerStats: PlayerStats): number {
   if (playerStats.maxPoints === 0) return 100;
   return Math.round((playerStats.points / playerStats.maxPoints) * 100);
 }
 
 export function resolveTiebreaker(stats: Record<Player, PlayerStats>): TiebreakerResult {
-  if (stats.X.points > stats.O.points) {
-    return { winner: 'X', reason: 'tiebreaker' };
+  const xAcc = getExactAccuracyPercent(stats.X);
+  const oAcc = getExactAccuracyPercent(stats.O);
+  if (Math.abs(xAcc - oAcc) <= 0.01) {
+    return { winner: null, reason: 'true-draw' };
   }
-  if (stats.O.points > stats.X.points) {
-    return { winner: 'O', reason: 'tiebreaker' };
-  }
-  return { winner: null, reason: 'true-draw' };
+  return { winner: xAcc > oAcc ? 'X' : 'O', reason: 'tiebreaker' };
 }

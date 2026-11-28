@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { soundEngine } from './audio/soundEngine';
 import type { WorkerRequest, WorkerResponse } from './bot/botWorker';
 import { evaluateMoveQuality, getBotMove } from './bot/minimax';
 import { Board } from './components/Board';
@@ -80,6 +81,7 @@ export function App() {
   const [humanPlayer, setHumanPlayer] = useState<Player>('X');
   const [isSimPaused, setIsSimPaused] = useState<boolean>(false);
   const [simSpeed, setSimSpeed] = useState<SimSpeed>('normal');
+  const [isMuted, setIsMuted] = useState<boolean>(() => soundEngine.isMuted);
 
   const [gameState, setGameState] = useState<GameState>(() =>
     createInitialState(false, 'free', 3),
@@ -106,6 +108,8 @@ export function App() {
   modeRef.current = mode;
   const humanPlayerRef = useRef(humanPlayer);
   humanPlayerRef.current = humanPlayer;
+  const simSpeedRef = useRef(simSpeed);
+  simSpeedRef.current = simSpeed;
 
   const phase = getPhase(gameState);
   const isFinished = gameState.status.state !== 'playing';
@@ -126,6 +130,72 @@ export function App() {
   const handleToggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setIsMuted(soundEngine.toggleMute());
+  }, []);
+
+  // Lazy-unlock Web Audio on the first user gesture (excluding direct mute button clicks).
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-audio-toggle]')) {
+        return;
+      }
+      soundEngine.unlock();
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+    const onKeyDown = () => {
+      soundEngine.unlock();
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const playOutcomeSfx = useCallback(
+    (status: GameState['status'], move: Move, isBotMove: boolean) => {
+      let moveScale = 1;
+      let terminalScale = 1;
+
+      if (isBotMove) {
+        if (modeRef.current === 'bot-vs-bot') {
+          if (simSpeedRef.current === 'fast') {
+            moveScale = 0;
+            terminalScale = 0.5;
+          } else {
+            moveScale = 0.45;
+            terminalScale = 0.65;
+          }
+        } else {
+          moveScale = 0.9;
+          terminalScale = 1;
+        }
+      }
+
+      if (moveScale > 0) {
+        if (move.type === 'swap') {
+          soundEngine.playSwap(moveScale);
+        } else {
+          soundEngine.playPlace(moveScale);
+        }
+      }
+
+      if (status.state === 'won') {
+        soundEngine.playWin(terminalScale);
+      } else if (status.state === 'draw-repetition') {
+        soundEngine.playDraw(terminalScale);
+      }
+    },
+    [],
+  );
 
   const clearPendingWork = useCallback(() => {
     if (botTimerRef.current !== null) {
@@ -226,6 +296,7 @@ export function App() {
       const nextState = applyMove(stateAtRequest, botMove);
       const terminal = nextState.status.state !== 'playing';
       scheduleEvaluation(stateAtRequest, botMove, terminal);
+      playOutcomeSfx(nextState.status, botMove, true);
       setGameState(nextState);
       setSelectedCell(null);
       setIsSwapArmed(false);
@@ -234,7 +305,7 @@ export function App() {
         setIsMatchModalOpen(true);
       }
     },
-    [scheduleEvaluation],
+    [playOutcomeSfx, scheduleEvaluation],
   );
 
   // Initialize module Web Worker once for bot search and move grading.
@@ -391,6 +462,7 @@ export function App() {
       const nextState = applyMove(gameState, move);
       const terminal = nextState.status.state !== 'playing';
       scheduleEvaluation(gameState, move, terminal);
+      playOutcomeSfx(nextState.status, move, false);
       setGameState(nextState);
       setSelectedCell(null);
       setIsSwapArmed(false);
@@ -398,7 +470,7 @@ export function App() {
         setIsMatchModalOpen(true);
       }
     },
-    [gameState, scheduleEvaluation],
+    [gameState, playOutcomeSfx, scheduleEvaluation],
   );
 
   // Bot turn execution via Web Worker (vs Bot and Bot vs Bot simulation).
@@ -717,6 +789,7 @@ export function App() {
         humanPlayer={humanPlayer}
         phase={phase}
         theme={theme}
+        isMuted={isMuted}
         onModeChange={handleModeChange}
         onDifficultyChange={handleDifficultyChange}
         onGridSizeChange={handleGridSizeChange}
@@ -726,6 +799,7 @@ export function App() {
         onReset={() => resetMatch(swapMode, movementMode, gridSize)}
         onOpenRules={() => setIsRulesOpen(true)}
         onToggleTheme={handleToggleTheme}
+        onToggleMute={handleToggleMute}
       />
 
       <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 sm:gap-2">

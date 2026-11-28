@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { soundEngine } from '../../audio/soundEngine';
 import {
   WIN_MASKS,
   getBitboard4x4Move,
@@ -16,6 +17,7 @@ import {
   applyMove,
   createInitialState,
   createInitialStats,
+  getExactAccuracyPercent,
   getLegalMoves,
   getLegalSlidesForPiece,
   getLegalSwapsForPiece,
@@ -692,5 +694,54 @@ describe('Bot vs Bot Simulation & Jitter', () => {
     expect(['won', 'draw-repetition']).toContain(state.status.state);
     expect(stats.X.movesEvaluated).toBeGreaterThan(0);
     expect(stats.O.movesEvaluated).toBeGreaterThan(0);
+  });
+});
+
+describe('Accuracy Tiebreaker & Sound Engine', () => {
+  it('resolves repetition tiebreakers by exact Accuracy % instead of raw points', () => {
+    const empty = createInitialStats();
+    // X took an extra odd-numbered turn (7 moves vs 6), both 100% accurate -> true-draw.
+    const equalPercentStats = {
+      X: { ...empty.X, points: 21, maxPoints: 21, movesEvaluated: 7 },
+      O: { ...empty.O, points: 18, maxPoints: 18, movesEvaluated: 6 },
+    };
+    expect(resolveTiebreaker(equalPercentStats)).toEqual({ winner: null, reason: 'true-draw' });
+
+    // Higher accuracy wins even with lower raw score: X 19/21 (90.48%) vs O 17/18 (94.44%).
+    const higherAccuracyFewerPoints = {
+      X: { ...empty.X, points: 19, maxPoints: 21, movesEvaluated: 7 },
+      O: { ...empty.O, points: 17, maxPoints: 18, movesEvaluated: 6 },
+    };
+    expect(resolveTiebreaker(higherAccuracyFewerPoints)).toEqual({
+      winner: 'O',
+      reason: 'tiebreaker',
+    });
+
+    // Differences within 0.01% result in true-draw; > 0.01% resolve cleanly.
+    const withinEpsilon = {
+      X: { ...empty.X, points: 10000, maxPoints: 20000, movesEvaluated: 1000 }, // 50.000%
+      O: { ...empty.O, points: 10001, maxPoints: 20000, movesEvaluated: 1000 }, // 50.005%
+    };
+    expect(Math.abs(getExactAccuracyPercent(withinEpsilon.X) - getExactAccuracyPercent(withinEpsilon.O))).toBeLessThanOrEqual(0.01);
+    expect(resolveTiebreaker(withinEpsilon)).toEqual({ winner: null, reason: 'true-draw' });
+
+    const outsideEpsilon = {
+      X: { ...empty.X, points: 10000, maxPoints: 20000, movesEvaluated: 1000 }, // 50.000%
+      O: { ...empty.O, points: 10003, maxPoints: 20000, movesEvaluated: 1000 }, // 50.015%
+    };
+    expect(resolveTiebreaker(outsideEpsilon)).toEqual({ winner: 'O', reason: 'tiebreaker' });
+  });
+
+  it('safely initializes, toggles mute, and no-ops SFX in non-browser environments', () => {
+    const initialMuted = soundEngine.isMuted;
+    expect(soundEngine.toggleMute()).toBe(!initialMuted);
+    expect(soundEngine.isMuted).toBe(!initialMuted);
+    expect(soundEngine.toggleMute()).toBe(initialMuted);
+
+    expect(() => soundEngine.unlock()).not.toThrow();
+    expect(() => soundEngine.playPlace()).not.toThrow();
+    expect(() => soundEngine.playSwap(0.5)).not.toThrow();
+    expect(() => soundEngine.playWin(0.6)).not.toThrow();
+    expect(() => soundEngine.playDraw(0)).not.toThrow();
   });
 });

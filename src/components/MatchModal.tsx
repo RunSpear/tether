@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { getAccuracyPercent, resolveTiebreaker } from '../engine/rules';
+import { getAccuracyPercent, getExactAccuracyPercent, resolveTiebreaker } from '../engine/rules';
 import type { Difficulty, GameMode, GameState, Player, PlayerStats } from '../engine/types';
 
 interface MatchModalProps {
@@ -53,6 +53,7 @@ export function MatchModal({
 
   let headline = '';
   let subline = '';
+  let showExactAccuracy = false;
 
   if (gameState.status.state === 'won') {
     const winnerName = gameState.status.winner === 'X' ? xLabel : oLabel;
@@ -66,10 +67,11 @@ export function MatchModal({
     if (tiebreak.reason === 'tiebreaker' && tiebreak.winner !== null) {
       const winnerName = tiebreak.winner === 'X' ? xLabel : oLabel;
       headline = `${winnerName} Wins Tiebreaker`;
-      subline = 'Threefold Repetition Draw — resolved by higher Tactical Score.';
+      subline = 'Threefold Repetition Draw — resolved by higher Accuracy.';
+      showExactAccuracy = getAccuracyPercent(stats.X) === getAccuracyPercent(stats.O);
     } else {
       headline = 'True Draw';
-      subline = 'Threefold Repetition Draw with equal Tactical Scores.';
+      subline = 'Threefold Repetition Draw with equal Accuracy.';
     }
   }
 
@@ -108,6 +110,9 @@ export function MatchModal({
                 ? 'bg-[#B8432E] dark:bg-[#E67663]'
                 : 'bg-[#1F5E6B] dark:bg-[#5AB2C2]';
             const accuracy = getAccuracyPercent(playerStats);
+            const accuracyLabel = showExactAccuracy
+              ? `${getExactAccuracyPercent(playerStats).toFixed(2)}%`
+              : `${accuracy}%`;
 
             return (
               <div
@@ -126,7 +131,7 @@ export function MatchModal({
                 <div className="flex items-baseline justify-between">
                   <span className="text-xs text-[#5C5A54] dark:text-[#A3A096]">Accuracy</span>
                   <span className="text-lg font-semibold tabular-nums">
-                    {playerStats.movesEvaluated > 0 ? `${accuracy}%` : '—'}
+                    {playerStats.movesEvaluated > 0 ? accuracyLabel : '—'}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between text-xs text-[#5C5A54] dark:text-[#A3A096] tabular-nums">

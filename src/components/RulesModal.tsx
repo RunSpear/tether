@@ -106,7 +106,7 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
               <strong>Threefold Repetition Draw</strong>. Every human move is quietly graded against
               optimal play (<strong>Tuff +3</strong>, <strong>Solid +2</strong>,{' '}
               <strong>Sloppy +1</strong>, <strong>Blunder 0</strong>). On a repetition draw, the
-              higher Tactical Score wins the tiebreaker.
+              higher Accuracy % wins the tiebreaker.
             </p>
           </section>
         </div>
