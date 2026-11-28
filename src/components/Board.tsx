@@ -38,7 +38,7 @@ const TOPOLOGY_EDGES: readonly [number, number][] = [
   [4, 7],
   [2, 5],
   [5, 8],
-  // Center diagonals
+  // Main center diagonals (0-4-8 and 2-4-6)
   [0, 4],
   [4, 8],
   [2, 4],
@@ -69,14 +69,28 @@ export function Board({
           className="absolute inset-0 w-full h-full pointer-events-none"
           aria-hidden="true"
         >
+          {/* Base orthogonal & main diagonal paths */}
+          <g stroke="#B8B3A6" strokeWidth={2.5} strokeLinecap="round">
+            <line x1={50} y1={50} x2={250} y2={50} />
+            <line x1={50} y1={150} x2={250} y2={150} />
+            <line x1={50} y1={250} x2={250} y2={250} />
+            <line x1={50} y1={50} x2={50} y2={250} />
+            <line x1={150} y1={50} x2={150} y2={250} />
+            <line x1={250} y1={50} x2={250} y2={250} />
+            <line x1={50} y1={50} x2={250} y2={250} />
+            <line x1={250} y1={50} x2={50} y2={250} />
+          </g>
+
+          {/* Highlighted legal connection paths from selected piece */}
           {TOPOLOGY_EDGES.map(([a, b]) => {
-            const p1 = NODE_COORDS[a];
-            const p2 = NODE_COORDS[b];
             const isHighlighted =
               selectedCell !== null &&
               ((selectedCell === a && activeTargets.includes(b)) ||
                 (selectedCell === b && activeTargets.includes(a)));
+            if (!isHighlighted) return null;
 
+            const p1 = NODE_COORDS[a];
+            const p2 = NODE_COORDS[b];
             return (
               <line
                 key={`${a}-${b}`}
@@ -84,9 +98,9 @@ export function Board({
                 y1={p1.y}
                 x2={p2.x}
                 y2={p2.y}
-                stroke={isHighlighted ? activeColor : '#D6D3C9'}
-                strokeWidth={isHighlighted ? 3 : 2}
-                strokeOpacity={isHighlighted ? 0.65 : 1}
+                stroke={activeColor}
+                strokeWidth={3.5}
+                strokeOpacity={0.75}
                 strokeLinecap="round"
               />
             );
@@ -142,7 +156,7 @@ export function Board({
               >
                 {/* Node well */}
                 <span
-                  className={`relative flex items-center justify-center w-[70%] h-[70%] rounded-full transition-all duration-150 ease-out ${
+                  className={`relative flex items-center justify-center w-[64%] h-[64%] rounded-full transition-all duration-150 ease-out ${
                     isTurn1Locked
                       ? 'bg-[#E3E0D6] border border-dashed border-[#5C5A54]/45'
                       : isSlideTarget

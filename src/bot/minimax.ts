@@ -248,6 +248,7 @@ function negamax(
   beta: number,
   ply: number,
   repMap: Map<string, number>,
+  useCycleDetection = true,
 ): number {
   const legalMoves = generateSearchMoves(node);
   if (legalMoves.length === 0) {
@@ -283,21 +284,25 @@ function negamax(
       return WIN_BASE - (ply + 1);
     }
 
-    const hash = getStateHash(next.board, next.currentTurn, next.xHasSwap, next.oHasSwap);
-    const nextCount = (repMap.get(hash) ?? 0) + 1;
-
     let score: number;
-    if (nextCount >= 3) {
-      // Threefold repetition draw.
-      score = 0;
-    } else {
-      repMap.set(hash, nextCount);
-      score = -negamax(next, depth - 1, -beta, -curAlpha, ply + 1, repMap);
-      if (nextCount === 1) {
-        repMap.delete(hash);
+    if (useCycleDetection) {
+      const hash = getStateHash(next.board, next.currentTurn, next.xHasSwap, next.oHasSwap);
+      const nextCount = (repMap.get(hash) ?? 0) + 1;
+
+      if (nextCount >= 3) {
+        // Threefold repetition draw.
+        score = 0;
       } else {
-        repMap.set(hash, nextCount - 1);
+        repMap.set(hash, nextCount);
+        score = -negamax(next, depth - 1, -beta, -curAlpha, ply + 1, repMap, true);
+        if (nextCount === 1) {
+          repMap.delete(hash);
+        } else {
+          repMap.set(hash, nextCount - 1);
+        }
       }
+    } else {
+      score = -negamax(next, depth - 1, -beta, -curAlpha, ply + 1, repMap, false);
     }
 
     if (score > best) {
@@ -329,10 +334,11 @@ function buildRepetitionMap(state: GameState): Map<string, number> {
 function scoreRootMoves(
   state: GameState,
   depth: number,
+  useCycleDetection = true,
 ): Array<{ move: Move; score: number }> {
   const node = toSearchNode(state);
   const legalMoves = getLegalMoves(state);
-  const repMap = buildRepetitionMap(state);
+  const repMap = useCycleDetection ? buildRepetitionMap(state) : new Map<string, number>();
   const mover = node.currentTurn;
   const results: Array<{ move: Move; score: number }> = [];
 
@@ -350,22 +356,28 @@ function scoreRootMoves(
       continue;
     }
 
-    const hash = getStateHash(next.board, next.currentTurn, next.xHasSwap, next.oHasSwap);
-    const nextCount = (repMap.get(hash) ?? 0) + 1;
-
     let score: number;
-    if (nextCount >= 3) {
-      score = 0;
+    if (useCycleDetection) {
+      const hash = getStateHash(next.board, next.currentTurn, next.xHasSwap, next.oHasSwap);
+      const nextCount = (repMap.get(hash) ?? 0) + 1;
+
+      if (nextCount >= 3) {
+        score = 0;
+      } else if (depth <= 1) {
+        score = -evaluateStatic(next);
+      } else {
+        repMap.set(hash, nextCount);
+        score = -negamax(next, depth - 1, -1000, 1000, 1, repMap, true);
+        if (nextCount === 1) {
+          repMap.delete(hash);
+        } else {
+          repMap.set(hash, nextCount - 1);
+        }
+      }
     } else if (depth <= 1) {
       score = -evaluateStatic(next);
     } else {
-      repMap.set(hash, nextCount);
-      score = -negamax(next, depth - 1, -1000, 1000, 1, repMap);
-      if (nextCount === 1) {
-        repMap.delete(hash);
-      } else {
-        repMap.set(hash, nextCount - 1);
-      }
+      score = -negamax(next, depth - 1, -1000, 1000, 1, repMap, false);
     }
 
     results.push({ move, score });
@@ -406,42 +418,52 @@ export function getEasyMove(state: GameState): Move {
     }
   }
 
-  // ~30% chance to block an immediate 1-move win when a threat exists.
-  if (safeMoves.length > 0 && safeMoves.length < legalMoves.length && Math.random() < 0.3) {
+  // 10% chance to block an immediate 1-move win when a threat exists; 90% random legal move.
+  if (safeMoves.length > 0 && safeMoves.length < legalMoves.length && Math.random() < 0.1) {
     return pickRandom(safeMoves);
   }
 
   return pickRandom(legalMoves);
 }
 
+function shuffle<T>(items: T[]): T[] {
+  const copy = items.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export function getMediumMove(state: GameState): Move {
-  const scored = scoreRootMoves(state, 3);
+  // Depth 2 search without cycle-forcing so Medium plays like a beatable casual tactician.
+  const scored = scoreRootMoves(state, 2, false);
   if (scored.length === 0) {
     throw new Error('No legal moves available.');
   }
 
-  let bestScore = -Infinity;
-  for (let i = 0; i < scored.length; i++) {
-    if (scored[i].score > bestScore) {
-      bestScore = scored[i].score;
-    }
+  const sorted = shuffle(scored).sort((a, b) => b.score - a.score);
+  const bestScore = sorted[0].score;
+
+  // Always take an immediate 1-move win.
+  if (bestScore === WIN_BASE - 1) {
+    const immediateWins = sorted.filter((s) => s.score === bestScore).map((s) => s.move);
+    return pickRandom(immediateWins);
   }
 
-  if (bestScore >= FORCED_THRESHOLD) {
-    const bestMoves = scored.filter((s) => s.score === bestScore).map((s) => s.move);
-    return pickRandom(bestMoves);
+  const node = toSearchNode(state);
+  const safeSecondThird = sorted
+    .slice(1, 3)
+    .filter((candidate) => !opponentHasImmediateWin(applySearchMove(node, candidate.move)))
+    .map((candidate) => candidate.move);
+
+  // 35% chance to pick the 2nd or 3rd best legal move if it doesn't hand over an immediate win.
+  if (safeSecondThird.length > 0 && Math.random() < 0.35) {
+    return pickRandom(safeSecondThird);
   }
 
-  const nearBest = scored
-    .filter((s) => bestScore - s.score <= 6 && (bestScore <= -FORCED_THRESHOLD || s.score > -FORCED_THRESHOLD))
-    .map((s) => s.move);
-
-  if (nearBest.length > 0) {
-    return pickRandom(nearBest);
-  }
-
-  const fallback = scored.filter((s) => s.score === bestScore).map((s) => s.move);
-  return pickRandom(fallback);
+  const topMoves = sorted.filter((s) => s.score === bestScore).map((s) => s.move);
+  return pickRandom(topMoves);
 }
 
 function getTuffDepth(state: GameState): number {

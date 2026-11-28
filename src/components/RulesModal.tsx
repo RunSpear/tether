@@ -74,8 +74,8 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
             <p>
               When Swap Mode is active, each player receives <strong>1 Swap Token</strong> usable
               only in Phase 2. Toggle Swap on, select your piece, and tap an adjacent opponent piece
-              to trade places. <strong>Illegal Swap:</strong> You cannot make a swap that completes
-              your opponent&apos;s 3-in-a-row.
+              to trade places. <strong>Illegal Swap:</strong> Swaps cannot directly win the game for
+              either player.
             </p>
           </section>
 

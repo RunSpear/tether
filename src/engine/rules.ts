@@ -96,8 +96,8 @@ export function isLegalSwap(board: Board, player: Player, from: number, to: numb
   const swapped = board.slice();
   swapped[from] = opponent;
   swapped[to] = player;
-  // Any swap that completes the opponent's 3-in-a-row is strictly illegal.
-  return findWinningLine(swapped, opponent) === null;
+  // Swaps are strictly tactical repositioning: illegal if either player completes 3-in-a-row.
+  return findWinningLine(swapped, player) === null && findWinningLine(swapped, opponent) === null;
 }
 
 export function getLegalMoves(state: GameState): Move[] {

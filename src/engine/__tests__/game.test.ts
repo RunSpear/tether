@@ -54,10 +54,35 @@ describe('Tether Game Engine', () => {
     expect(turn2Moves.some((m) => m.type === 'place' && m.to === 4)).toBe(true);
   });
 
-  it('uses exact Tapatan adjacency topology and rejects non-center diagonals', () => {
-    expect(ADJACENCY[4]).toEqual([0, 1, 2, 3, 5, 6, 7, 8]);
-    expect(ADJACENCY[1]).toEqual([0, 2, 4]);
-    expect(ADJACENCY[3]).toEqual([0, 6, 4]);
+  it('uses exact Tapatan adjacency topology, allows center diagonals, and rejects non-center diagonals', () => {
+    expect(ADJACENCY).toEqual({
+      0: [1, 3, 4],
+      1: [0, 2, 4],
+      2: [1, 5, 4],
+      3: [0, 6, 4],
+      4: [0, 1, 2, 3, 5, 6, 7, 8],
+      5: [2, 8, 4],
+      6: [3, 7, 4],
+      7: [6, 8, 4],
+      8: [5, 7, 4],
+    });
+
+    const diagState = makeMovementState({
+      board: ['X', 'O', null, null, null, 'O', 'X', null, 'O'],
+      currentTurn: 'X',
+    });
+    // Corner 0 and bottom-left 6 can slide diagonally into center 4.
+    expect(getLegalSlidesForPiece(diagState, 0)).toContain(4);
+    expect(getLegalSlidesForPiece(diagState, 6)).toContain(4);
+    const afterDiagToCenter = applyMove(diagState, { type: 'slide', from: 0, to: 4 });
+    expect(afterDiagToCenter.board[4]).toBe('X');
+
+    const centerToCornerState = makeMovementState({
+      board: [null, 'O', null, 'O', 'X', null, 'X', 'O', null],
+      currentTurn: 'X',
+    });
+    // Center 4 can slide diagonally to empty corners 0, 2, 8 (and orthogonally to 5).
+    expect(getLegalSlidesForPiece(centerToCornerState, 4)).toEqual([0, 2, 5, 8]);
 
     const state = makeMovementState({
       board: ['O', 'X', 'O', null, 'O', null, 'X', null, 'X'],
@@ -113,14 +138,14 @@ describe('Tether Game Engine', () => {
     });
   });
 
-  it('handles Swap Mode rules and filters out illegal swaps completing opponent 3-in-a-row', () => {
+  it('bans swaps that complete 3-in-a-row for either player and allows tactical non-winning swaps', () => {
     // Swap disallowed in Phase 1.
     const phase1 = createInitialState(true);
     expect(getLegalMoves(phase1).every((m) => m.type === 'place')).toBe(true);
 
     // Board where X at 0 is adjacent to O at 3, and O also occupies 1 and 2.
     // Swapping X(0) <-> O(3) would put O at 0, completing O's [0,1,2] line -> illegal!
-    const illegalSwapState = makeMovementState({
+    const illegalOppWinState = makeMovementState({
       board: ['X', 'O', 'O', 'O', 'X', 'X', null, null, null],
       currentTurn: 'X',
       swapMode: true,
@@ -128,29 +153,50 @@ describe('Tether Game Engine', () => {
       oHasSwap: true,
     });
 
-    expect(isLegalSwap(illegalSwapState.board, 'X', 0, 3)).toBe(false);
-    expect(getLegalSwapsForPiece(illegalSwapState, 0)).not.toContain(3);
+    expect(isLegalSwap(illegalOppWinState.board, 'X', 0, 3)).toBe(false);
+    expect(getLegalSwapsForPiece(illegalOppWinState, 0)).not.toContain(3);
+    expect(
+      getLegalMoves(illegalOppWinState).some(
+        (m) => m.type === 'swap' && m.from === 0 && m.to === 3,
+      ),
+    ).toBe(false);
     expect(() =>
-      applyMove(illegalSwapState, { type: 'swap', from: 0, to: 3 }),
+      applyMove(illegalOppWinState, { type: 'swap', from: 0, to: 3 }),
     ).toThrow();
 
-    // Legal swap that completes X's own 3-in-a-row and consumes Swap Token.
-    const winningSwapState = makeMovementState({
+    // Board where X(4) swapping with O(0) would complete X's own [0,1,2] line -> ALSO illegal!
+    const illegalSelfWinState = makeMovementState({
       board: ['O', 'X', 'X', null, 'X', null, 'O', null, 'O'],
       currentTurn: 'X',
       swapMode: true,
       xHasSwap: true,
       oHasSwap: true,
     });
-    expect(isLegalSwap(winningSwapState.board, 'X', 4, 0)).toBe(true);
-    const won = applyMove(winningSwapState, { type: 'swap', from: 4, to: 0 });
-    expect(won.xHasSwap).toBe(false);
-    expect(won.status).toEqual({
-      state: 'won',
-      winner: 'X',
-      reason: 'three-in-a-row',
-      winningLine: [0, 1, 2],
+    expect(isLegalSwap(illegalSelfWinState.board, 'X', 4, 0)).toBe(false);
+    expect(getLegalSwapsForPiece(illegalSelfWinState, 4)).not.toContain(0);
+    expect(
+      getLegalMoves(illegalSelfWinState).some(
+        (m) => m.type === 'swap' && m.from === 4 && m.to === 0,
+      ),
+    ).toBe(false);
+    expect(() =>
+      applyMove(illegalSelfWinState, { type: 'swap', from: 4, to: 0 }),
+    ).toThrow();
+
+    // Tactical non-winning swap succeeds, trades positions, consumes Swap Token, and continues play.
+    const tacticalSwapState = makeMovementState({
+      board: ['O', 'X', null, null, 'X', 'O', 'X', null, 'O'],
+      currentTurn: 'X',
+      swapMode: true,
+      xHasSwap: true,
+      oHasSwap: true,
     });
+    expect(isLegalSwap(tacticalSwapState.board, 'X', 4, 0)).toBe(true);
+    const afterSwap = applyMove(tacticalSwapState, { type: 'swap', from: 4, to: 0 });
+    expect(afterSwap.xHasSwap).toBe(false);
+    expect(afterSwap.board[0]).toBe('X');
+    expect(afterSwap.board[4]).toBe('O');
+    expect(afterSwap.status.state).toBe('playing');
   });
 
   it('builds exact canonical hashes and triggers Threefold Repetition Draw on 3rd occurrence', () => {
@@ -205,6 +251,16 @@ describe('Bot AI & Tactical Score Evaluator', () => {
     // X can slide 5 -> 2 to complete [0,1,2].
     const medMove = getMediumMove(winInOne);
     expect(medMove).toEqual({ type: 'slide', from: 5, to: 2 });
+
+    // Medium plays valid moves without handing over immediate 1-move wins when picking 2nd/3rd best.
+    const safeChoiceState = makeMovementState({
+      board: ['X', null, 'O', null, 'X', 'O', null, 'O', 'X'],
+      currentTurn: 'X',
+    });
+    for (let i = 0; i < 15; i++) {
+      const m = getMediumMove(safeChoiceState);
+      expect(getLegalMoves(safeChoiceState).some((lm) => JSON.stringify(lm) === JSON.stringify(m))).toBe(true);
+    }
   });
 
   it('Tuff avoids repetition when winning and forces 3x repetition when losing', () => {
