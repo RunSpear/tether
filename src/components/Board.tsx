@@ -109,7 +109,7 @@ export function Board({
 
         <div className="relative z-10 grid grid-cols-3 grid-rows-3 w-full h-full">
           {board.map((cell, index) => {
-            const isTurn1Locked = phase === 'placement' && moveCount === 0 && index === 4;
+            const isTurn1Locked = phase === 'placement' && moveCount < 2 && index === 4;
             const isSelected = selectedCell === index;
             const isSlideTarget = !isSwapArmed && validSlideTargets.includes(index);
             const isSwapTarget = isSwapArmed && validSwapTargets.includes(index);

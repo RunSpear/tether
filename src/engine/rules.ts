@@ -40,6 +40,12 @@ export function getPhase(state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPla
   return state.xPiecesToPlace > 0 || state.oPiecesToPlace > 0 ? 'placement' : 'movement';
 }
 
+export function isCenterLocked(
+  state: Pick<GameState, 'xPiecesToPlace' | 'oPiecesToPlace' | 'moveCount'>,
+): boolean {
+  return getPhase(state) === 'placement' && state.moveCount < 2;
+}
+
 export function boardToString(board: Board): string {
   let out = '';
   for (let i = 0; i < 9; i++) {
@@ -106,13 +112,14 @@ export function getLegalMoves(state: GameState): Move[] {
   }
 
   const moves: Move[] = [];
-  const { board, currentTurn, moveCount } = state;
+  const { board, currentTurn } = state;
 
   if (getPhase(state) === 'placement') {
+    const centerLocked = isCenterLocked(state);
     for (let i = 0; i < 9; i++) {
       if (board[i] === null) {
-        // Turn 1 restriction: Player X cannot place on center cell (index 4).
-        if (moveCount === 0 && i === 4) {
+        // Round 1 restriction: neither player can place on center cell (index 4) on their first turn.
+        if (centerLocked && i === 4) {
           continue;
         }
         moves.push({ type: 'place', to: i });
@@ -196,8 +203,8 @@ export function applyMove(state: GameState, move: Move): GameState {
     if (phase !== 'placement') {
       throw new Error('Cannot place piece during movement phase.');
     }
-    if (state.moveCount === 0 && move.to === 4) {
-      throw new Error('Turn 1 restriction: cannot place on center cell.');
+    if (isCenterLocked(state) && move.to === 4) {
+      throw new Error('Round 1 restriction: neither player may place on the center square on their first turn.');
     }
     if (nextBoard[move.to] !== null) {
       throw new Error('Target cell is already occupied.');

@@ -53,7 +53,7 @@ function generateSearchMoves(node: SearchNode): Move[] {
   if (node.xPiecesToPlace > 0 || node.oPiecesToPlace > 0) {
     for (let i = 0; i < 9; i++) {
       if (board[i] === null) {
-        if (moveCount === 0 && i === 4) continue;
+        if (moveCount < 2 && i === 4) continue;
         moves.push({ type: 'place', to: i });
       }
     }

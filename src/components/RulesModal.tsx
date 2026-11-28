@@ -50,8 +50,8 @@ export function RulesModal({ isOpen, onClose }: RulesModalProps) {
             </h3>
             <p>
               Each player has 3 pieces and takes turns placing one on any empty node.{' '}
-              <strong>Turn 1 Restriction:</strong> Player X cannot open on the center node. Forming
-              3-in-a-row wins immediately.
+              <strong>Round 1 Restriction:</strong> Neither player may place on the center square on
+              their first turn. Forming 3-in-a-row wins immediately.
             </p>
           </section>
 

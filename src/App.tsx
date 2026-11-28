@@ -245,7 +245,7 @@ export function App() {
 
       if (phase === 'placement') {
         if (gameState.board[index] !== null) return;
-        if (gameState.moveCount === 0 && index === 4) return;
+        if (gameState.moveCount < 2 && index === 4) return;
         commitMove({ type: 'place', to: index });
         return;
       }
@@ -317,7 +317,7 @@ export function App() {
     }
     const turnName = gameState.currentTurn === 'X' ? xLabel : oLabel;
     if (phase === 'placement') {
-      if (gameState.moveCount === 0) {
+      if (gameState.moveCount < 2) {
         return `${turnName}: place a piece (center locked)`;
       }
       return `${turnName}: place a piece`;

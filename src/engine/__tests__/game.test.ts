@@ -41,17 +41,28 @@ function makeMovementState(overrides: Partial<GameState> = {}): GameState {
 }
 
 describe('Tether Game Engine', () => {
-  it('enforces Turn 1 center restriction for X and allows center for O on Turn 2', () => {
+  it('enforces Round 1 center restriction for both players and unlocks center on Move 3', () => {
     const initial = createInitialState(false);
-    const turn1Moves = getLegalMoves(initial);
-    expect(turn1Moves).toHaveLength(8);
-    expect(turn1Moves.some((m) => m.type === 'place' && m.to === 4)).toBe(false);
+    const turn1XMoves = getLegalMoves(initial);
+    expect(turn1XMoves).toHaveLength(8);
+    expect(turn1XMoves.some((m) => m.type === 'place' && m.to === 4)).toBe(false);
     expect(() => applyMove(initial, { type: 'place', to: 4 })).toThrow();
 
-    const afterX = applyMove(initial, { type: 'place', to: 0 });
-    const turn2Moves = getLegalMoves(afterX);
-    expect(turn2Moves).toHaveLength(8);
-    expect(turn2Moves.some((m) => m.type === 'place' && m.to === 4)).toBe(true);
+    // Move 2 (Player O's first turn): center index 4 must remain locked.
+    const afterX1 = applyMove(initial, { type: 'place', to: 0 });
+    const turn1OMoves = getLegalMoves(afterX1);
+    expect(turn1OMoves).toHaveLength(7);
+    expect(turn1OMoves.some((m) => m.type === 'place' && m.to === 4)).toBe(false);
+    expect(() => applyMove(afterX1, { type: 'place', to: 4 })).toThrow();
+    expect(getBotMove(afterX1, 'Tuff').to).not.toBe(4);
+
+    // Move 3 (Player X's second turn): center index 4 unlocks.
+    const afterO1 = applyMove(afterX1, { type: 'place', to: 2 });
+    const turn2XMoves = getLegalMoves(afterO1);
+    expect(turn2XMoves).toHaveLength(7);
+    expect(turn2XMoves.some((m) => m.type === 'place' && m.to === 4)).toBe(true);
+    const afterX2 = applyMove(afterO1, { type: 'place', to: 4 });
+    expect(afterX2.board[4]).toBe('X');
   });
 
   it('uses exact Tapatan adjacency topology, allows center diagonals, and rejects non-center diagonals', () => {
@@ -111,7 +122,7 @@ describe('Tether Game Engine', () => {
     });
 
     let phase2 = createInitialState(false);
-    const placements = [0, 4, 1, 2, 7, 3]; // X: 0,1,7; O: 4,2,3 (no 3-in-a-row)
+    const placements = [0, 2, 4, 1, 7, 3]; // X: 0,4,7; O: 2,1,3 (no 3-in-a-row)
     for (const to of placements) {
       phase2 = applyMove(phase2, { type: 'place', to });
     }
