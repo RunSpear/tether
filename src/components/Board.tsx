@@ -11,6 +11,7 @@ interface BoardProps {
   highlightSelectablePieces: boolean;
   isSwapArmed: boolean;
   isInteractive: boolean;
+  compact?: boolean;
   onCellClick: (index: number) => void;
 }
 
@@ -24,6 +25,7 @@ export function Board({
   highlightSelectablePieces,
   isSwapArmed,
   isInteractive,
+  compact = false,
   onCellClick,
 }: BoardProps) {
   const phase = getPhase(gameState);
@@ -33,7 +35,13 @@ export function Board({
   const isFour = gridSize === 4;
 
   return (
-    <div className="w-full max-w-[min(86vw,340px,38dvh)] sm:max-w-[min(80vw,380px,43dvh)] aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-2.5 sm:p-3.5 transition-colors duration-150 ease-out">
+    <div
+      className={`w-full ${
+        compact
+          ? 'max-w-[min(82vw,316px,34dvh)] sm:max-w-[min(80vw,360px,39dvh)]'
+          : 'max-w-[min(86vw,340px,38dvh)] sm:max-w-[min(80vw,380px,43dvh)]'
+      } aspect-square shrink-0 rounded-2xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] p-2.5 sm:p-3.5 transition-colors duration-150 ease-out`}
+    >
       <div
         className={`grid w-full h-full ${
           isFour ? 'grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2' : 'grid-cols-3 grid-rows-3 gap-2 sm:gap-2.5'

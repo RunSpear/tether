@@ -8,6 +8,7 @@ export type WorkerRequest =
       requestId: number;
       state: GameState;
       difficulty: Difficulty;
+      randomizeTies?: boolean;
     }
   | {
       type: 'evaluate-move';
@@ -38,11 +39,12 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
 
   try {
     if (payload.type === 'bot-move') {
-      const { requestId, state, difficulty } = payload;
+      const { requestId, state, difficulty, randomizeTies } = payload;
+      const jitter = Boolean(randomizeTies);
       const move =
         difficulty === 'Tuff' && state.gridSize === 4 && state.movementMode === 'free'
-          ? getBitboard4x4Move(state)
-          : getBotMove(state, difficulty);
+          ? getBitboard4x4Move(state, jitter)
+          : getBotMove(state, difficulty, jitter);
 
       const response: WorkerResponse = {
         type: 'bot-move-result',

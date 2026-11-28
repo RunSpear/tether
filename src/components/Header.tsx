@@ -161,9 +161,20 @@ export function Header({
           >
             vs Human
           </button>
+          <button
+            type="button"
+            onClick={() => onModeChange('bot-vs-bot')}
+            className={`px-2 py-1 rounded-md font-medium transition-all duration-150 ease-out cursor-pointer ${
+              mode === 'bot-vs-bot'
+                ? 'bg-[#F7F6F2] dark:bg-[#161614] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
+                : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+            }`}
+          >
+            Bot vs Bot
+          </button>
         </div>
 
-        {mode === 'bot' && (
+        {(mode === 'bot' || mode === 'bot-vs-bot') && (
           <div className="flex items-center gap-1.5">
             <div
               role="group"
@@ -186,35 +197,37 @@ export function Header({
               ))}
             </div>
 
-            <div
-              role="group"
-              aria-label="Play as X or O"
-              className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
-            >
-              {(['X', 'O'] as const).map((side) => {
-                const selected = humanPlayer === side;
-                const sideColor =
-                  side === 'X'
-                    ? 'text-[#B8432E] dark:text-[#E67663]'
-                    : 'text-[#1F5E6B] dark:text-[#5AB2C2]';
-                return (
-                  <button
-                    key={side}
-                    type="button"
-                    onClick={() => onHumanPlayerChange(side)}
-                    aria-label={side === 'X' ? 'Play as X (go first)' : 'Play as O (bot goes first)'}
-                    title={side === 'X' ? 'Play as X (first)' : 'Play as O (second)'}
-                    className={`px-2 py-1 rounded-md font-semibold transition-all duration-150 ease-out cursor-pointer ${
-                      selected
-                        ? `bg-[#F7F6F2] dark:bg-[#161614] ${sideColor} border border-[#D6D3C9] dark:border-[#36342F]`
-                        : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
-                    }`}
-                  >
-                    {side}
-                  </button>
-                );
-              })}
-            </div>
+            {mode === 'bot' && (
+              <div
+                role="group"
+                aria-label="Play as X or O"
+                className="inline-flex rounded-lg bg-[#ECEAE2] dark:bg-[#22211E] p-0.5 border border-[#D6D3C9] dark:border-[#36342F]"
+              >
+                {(['X', 'O'] as const).map((side) => {
+                  const selected = humanPlayer === side;
+                  const sideColor =
+                    side === 'X'
+                      ? 'text-[#B8432E] dark:text-[#E67663]'
+                      : 'text-[#1F5E6B] dark:text-[#5AB2C2]';
+                  return (
+                    <button
+                      key={side}
+                      type="button"
+                      onClick={() => onHumanPlayerChange(side)}
+                      aria-label={side === 'X' ? 'Play as X (go first)' : 'Play as O (bot goes first)'}
+                      title={side === 'X' ? 'Play as X (first)' : 'Play as O (second)'}
+                      className={`px-2 py-1 rounded-md font-semibold transition-all duration-150 ease-out cursor-pointer ${
+                        selected
+                          ? `bg-[#F7F6F2] dark:bg-[#161614] ${sideColor} border border-[#D6D3C9] dark:border-[#36342F]`
+                          : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+                      }`}
+                    >
+                      {side}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

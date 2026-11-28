@@ -631,3 +631,66 @@ describe('4x4 Grid Mode', () => {
     expect(getBitboard4x4Move(loseState)).toEqual({ type: 'slide', from: 5, to: 6 });
   });
 });
+
+describe('Bot vs Bot Simulation & Jitter', () => {
+  it('varies openings on ply 0 when randomizeTies is enabled', () => {
+    const initial3 = createInitialState(false, 'free', 3);
+    const seen3 = new Set<number>();
+    for (let i = 0; i < 30; i++) {
+      seen3.add(getBotMove(initial3, 'Tuff', true).to);
+    }
+    expect(seen3.size).toBeGreaterThan(1);
+    expect(seen3.has(4)).toBe(false);
+
+    const initial4 = createInitialState(false, 'free', 4);
+    const seen4 = new Set<number>();
+    for (let i = 0; i < 15; i++) {
+      seen4.add(getBitboard4x4MoveWithMeta(initial4, 60, 4, true).move.to);
+    }
+    expect(seen4.size).toBeGreaterThan(1);
+  });
+
+  it('never randomizes away from an immediate win even when randomizeTies is true', () => {
+    const win3 = makeMovementState({
+      board: ['X', 'X', null, 'O', 'O', 'X', null, 'O', null],
+      currentTurn: 'X',
+    });
+    for (let i = 0; i < 15; i++) {
+      expect(getTuffMove(win3, true)).toEqual({ type: 'slide', from: 5, to: 2 });
+    }
+
+    const win4 = makeMovementState({
+      gridSize: 4,
+      movementMode: 'free',
+      board: [
+        'X', 'X', 'X', null,
+        'O', 'O', null, null,
+        'O', null, 'X', null,
+        'O', null, 'X', 'O',
+      ],
+      moveCount: 10,
+      currentTurn: 'X',
+    });
+    for (let i = 0; i < 10; i++) {
+      const move = getBitboard4x4Move(win4, true);
+      expect(applyMove(win4, move).status.state).toBe('won');
+    }
+  });
+
+  it('simulates full Bot vs Bot match with randomized ties to a terminal outcome', () => {
+    let state = createInitialState(false, 'free', 3);
+    let stats = createInitialStats();
+    let safety = 0;
+
+    while (state.status.state === 'playing' && safety < 100) {
+      const move = getBotMove(state, 'Tuff', true);
+      stats = recordEvaluation(stats, evaluateMoveQuality(state, move));
+      state = applyMove(state, move);
+      safety++;
+    }
+
+    expect(['won', 'draw-repetition']).toContain(state.status.state);
+    expect(stats.X.movesEvaluated).toBeGreaterThan(0);
+    expect(stats.O.movesEvaluated).toBeGreaterThan(0);
+  });
+});

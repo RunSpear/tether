@@ -35,9 +35,21 @@ export function MatchModal({
   if (!isOpen || gameState.status.state === 'playing') return null;
 
   const xLabel =
-    mode === 'bot' ? (humanPlayer === 'X' ? 'You (X)' : `Bot · ${difficulty} (X)`) : 'Player X';
+    mode === 'bot'
+      ? humanPlayer === 'X'
+        ? 'You (X)'
+        : `Bot · ${difficulty} (X)`
+      : mode === 'bot-vs-bot'
+        ? `Bot · ${difficulty} (X)`
+        : 'Player X';
   const oLabel =
-    mode === 'bot' ? (humanPlayer === 'O' ? 'You (O)' : `Bot · ${difficulty} (O)`) : 'Player O';
+    mode === 'bot'
+      ? humanPlayer === 'O'
+        ? 'You (O)'
+        : `Bot · ${difficulty} (O)`
+      : mode === 'bot-vs-bot'
+        ? `Bot · ${difficulty} (O)`
+        : 'Player O';
 
   let headline = '';
   let subline = '';

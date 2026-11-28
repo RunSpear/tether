@@ -769,7 +769,45 @@ export function getTuffDepth(state: GameState): number {
   return hasAnySwap ? 10 : 12;
 }
 
-function getTuffMove4(state: GameState): Move {
+function pickScoredMove(
+  scored: Array<{ move: Move; score: number }>,
+  moveCount: number,
+  randomizeTies: boolean,
+): Move {
+  let bestScore = -Infinity;
+  for (let i = 0; i < scored.length; i++) {
+    if (scored[i].score > bestScore) {
+      bestScore = scored[i].score;
+    }
+  }
+
+  if (!randomizeTies || bestScore >= FORCED_THRESHOLD) {
+    const bestMoves = scored.filter((s) => s.score === bestScore).map((s) => s.move);
+    return pickRandom(bestMoves);
+  }
+
+  // Never randomize away from a forced block when safe moves exist.
+  const safeEntries = scored.filter(
+    (s) => bestScore <= -FORCED_THRESHOLD || s.score > -FORCED_THRESHOLD,
+  );
+
+  // Opening jitter (plies 0-1): pick randomly among the top 3 highest-scoring legal moves.
+  if (moveCount <= 1) {
+    const topThree = shuffle(safeEntries)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((s) => s.move);
+    return pickRandom(topThree);
+  }
+
+  // Midgame tie-breaking: randomly pick among safe moves within +-2 points of bestScore.
+  const nearBest = safeEntries
+    .filter((s) => bestScore - s.score <= 2)
+    .map((s) => s.move);
+  return pickRandom(nearBest.length > 0 ? nearBest : [scored[0].move]);
+}
+
+function getTuffMove4(state: GameState, randomizeTies = false): Move {
   const maxDepth = getTuffDepth(state);
   const tt = new Map<string, TTEntry>();
   const node = toSearchNode(state);
@@ -812,24 +850,16 @@ function getTuffMove4(state: GameState): Move {
     bestScored = nextScored;
   }
 
-  let bestScore = -Infinity;
-  for (let i = 0; i < bestScored.length; i++) {
-    if (bestScored[i].score > bestScore) {
-      bestScore = bestScored[i].score;
-    }
-  }
-
-  const bestMoves = bestScored.filter((s) => s.score === bestScore).map((s) => s.move);
-  return pickRandom(bestMoves);
+  return pickScoredMove(bestScored, state.moveCount, randomizeTies);
 }
 
-export function getTuffMove(state: GameState): Move {
+export function getTuffMove(state: GameState, randomizeTies = false): Move {
   if (state.gridSize === 4 && state.movementMode === 'free') {
-    return getBitboard4x4Move(state);
+    return getBitboard4x4Move(state, randomizeTies);
   }
 
   if (state.gridSize === 4) {
-    return getTuffMove4(state);
+    return getTuffMove4(state, randomizeTies);
   }
 
   const scored = scoreRootMoves(state, getTuffDepth(state));
@@ -837,25 +867,21 @@ export function getTuffMove(state: GameState): Move {
     throw new Error('No legal moves available.');
   }
 
-  let bestScore = -Infinity;
-  for (let i = 0; i < scored.length; i++) {
-    if (scored[i].score > bestScore) {
-      bestScore = scored[i].score;
-    }
-  }
-
-  const bestMoves = scored.filter((s) => s.score === bestScore).map((s) => s.move);
-  return pickRandom(bestMoves);
+  return pickScoredMove(scored, state.moveCount, randomizeTies);
 }
 
-export function getBotMove(state: GameState, difficulty: Difficulty): Move {
+export function getBotMove(
+  state: GameState,
+  difficulty: Difficulty,
+  randomizeTies = false,
+): Move {
   switch (difficulty) {
     case 'Easy':
       return getEasyMove(state);
     case 'Medium':
       return getMediumMove(state);
     case 'Tuff':
-      return getTuffMove(state);
+      return getTuffMove(state, randomizeTies);
   }
 }
 

@@ -8,6 +8,7 @@ interface PieceTrayProps {
   totalPieces?: number;
   isActive: boolean;
   isBot: boolean;
+  isPaused?: boolean;
   swapMode: boolean;
   phase: Phase;
   hasSwap: boolean;
@@ -24,6 +25,7 @@ export function PieceTray({
   totalPieces = 3,
   isActive,
   isBot,
+  isPaused = false,
   swapMode,
   phase,
   hasSwap,
@@ -75,7 +77,7 @@ export function PieceTray({
           )}
           {isBot && (
             <span className="text-[11px] text-[#5C5A54] dark:text-[#A3A096] leading-tight">
-              {isActive ? 'Thinking...' : 'Automated'}
+              {isActive ? (isPaused ? 'Paused' : 'Thinking...') : 'Automated'}
             </span>
           )}
         </div>

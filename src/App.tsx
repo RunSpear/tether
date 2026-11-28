@@ -30,6 +30,7 @@ import type {
   MovementMode,
   Player,
   PlayerStats,
+  SimSpeed,
 } from './engine/types';
 
 interface PendingEval {
@@ -43,9 +44,15 @@ interface PendingBotRequest {
   matchId: number;
   state: GameState;
   startedAt: number;
+  minDelayMs: number;
 }
 
 const BOT_MIN_PACING_MS = 320;
+const SIM_SPEED_MS: Record<SimSpeed, number> = {
+  slow: 900,
+  normal: 450,
+  fast: 100,
+};
 const THEME_STORAGE_KEY = 'tether-theme';
 
 function getInitialTheme(): Theme {
@@ -71,6 +78,8 @@ export function App() {
   const [movementMode, setMovementMode] = useState<MovementMode>('free');
   const [swapMode, setSwapMode] = useState<boolean>(false);
   const [humanPlayer, setHumanPlayer] = useState<Player>('X');
+  const [isSimPaused, setIsSimPaused] = useState<boolean>(false);
+  const [simSpeed, setSimSpeed] = useState<SimSpeed>('normal');
 
   const [gameState, setGameState] = useState<GameState>(() =>
     createInitialState(false, 'free', 3),
@@ -100,8 +109,10 @@ export function App() {
 
   const phase = getPhase(gameState);
   const isFinished = gameState.status.state !== 'playing';
+  const isBotVsBot = mode === 'bot-vs-bot';
   const botPlayer = getOpponent(humanPlayer);
-  const isBotTurn = mode === 'bot' && gameState.currentTurn === botPlayer && !isFinished;
+  const isBotTurn =
+    !isFinished && (isBotVsBot || (mode === 'bot' && gameState.currentTurn === botPlayer));
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -131,7 +142,10 @@ export function App() {
 
   const applyEvaluationResult = useCallback((evaluation: MoveEvaluation) => {
     setStats((prev) => recordEvaluation(prev, evaluation));
-    if (modeRef.current === 'human' || evaluation.player === humanPlayerRef.current) {
+    if (
+      modeRef.current === 'human' ||
+      (modeRef.current === 'bot' && evaluation.player === humanPlayerRef.current)
+    ) {
       setLastHumanEval(evaluation);
     }
   }, []);
@@ -160,7 +174,11 @@ export function App() {
 
     const latestHuman = [...evals]
       .reverse()
-      .find((ev) => modeRef.current === 'human' || ev.player === humanPlayerRef.current);
+      .find(
+        (ev) =>
+          modeRef.current === 'human' ||
+          (modeRef.current === 'bot' && ev.player === humanPlayerRef.current),
+      );
     if (latestHuman) {
       setLastHumanEval(latestHuman);
     }
@@ -246,7 +264,7 @@ export function App() {
         pendingBotReqRef.current = null;
 
         const elapsed = performance.now() - pending.startedAt;
-        const remainingDelay = Math.max(0, BOT_MIN_PACING_MS - elapsed);
+        const remainingDelay = Math.max(0, pending.minDelayMs - elapsed);
 
         if (remainingDelay === 0) {
           commitBotMove(pending.state, response.move);
@@ -304,6 +322,7 @@ export function App() {
       setSelectedCell(null);
       setIsSwapArmed(false);
       setIsBotThinking(false);
+      setIsSimPaused(false);
       setIsMatchModalOpen(false);
     },
     [clearPendingWork, gridSize, movementMode],
@@ -363,6 +382,10 @@ export function App() {
     [gridSize, humanPlayer, movementMode, resetMatch, swapMode],
   );
 
+  const handleToggleSimPause = useCallback(() => {
+    setIsSimPaused((prev) => !prev);
+  }, []);
+
   const commitMove = useCallback(
     (move: Move) => {
       const nextState = applyMove(gameState, move);
@@ -378,15 +401,16 @@ export function App() {
     [gameState, scheduleEvaluation],
   );
 
-  // Bot turn execution via Web Worker (with main-thread fallback if Worker is unavailable).
+  // Bot turn execution via Web Worker (vs Bot and Bot vs Bot simulation).
   useEffect(() => {
-    if (!isBotTurn) {
+    if (!isBotTurn || (isBotVsBot && isSimPaused)) {
       setIsBotThinking(false);
       return;
     }
 
     const activeMatchId = matchIdRef.current;
     const activeRequestId = ++botRequestIdRef.current;
+    const minDelayMs = isBotVsBot ? SIM_SPEED_MS[simSpeed] : BOT_MIN_PACING_MS;
     setIsBotThinking(true);
 
     const worker = workerRef.current;
@@ -396,12 +420,14 @@ export function App() {
         matchId: activeMatchId,
         state: gameState,
         startedAt: performance.now(),
+        minDelayMs,
       };
       const request: WorkerRequest = {
         type: 'bot-move',
         requestId: activeRequestId,
         state: gameState,
         difficulty,
+        randomizeTies: isBotVsBot,
       };
       worker.postMessage(request);
 
@@ -420,9 +446,9 @@ export function App() {
       if (matchIdRef.current !== activeMatchId || botRequestIdRef.current !== activeRequestId) {
         return;
       }
-      const botMove = getBotMove(gameState, difficulty);
+      const botMove = getBotMove(gameState, difficulty, isBotVsBot);
       commitBotMove(gameState, botMove);
-    }, BOT_MIN_PACING_MS);
+    }, minDelayMs);
 
     return () => {
       botRequestIdRef.current += 1;
@@ -431,7 +457,7 @@ export function App() {
         botTimerRef.current = null;
       }
     };
-  }, [commitBotMove, difficulty, gameState, isBotTurn]);
+  }, [commitBotMove, difficulty, gameState, isBotTurn, isBotVsBot, isSimPaused, simSpeed]);
 
   // In FIFO Phase 2 (when Swap is not armed), automatically select the active player's oldest piece.
   const effectiveSelectedCell = useMemo(() => {
@@ -440,19 +466,26 @@ export function App() {
       phase === 'movement' &&
       !isSwapArmed &&
       !isBotTurn &&
+      !isBotVsBot &&
       !isFinished
     ) {
       return getOldestPiece(gameState, gameState.currentTurn);
     }
     return selectedCell;
-  }, [gameState, isBotTurn, isFinished, isSwapArmed, phase, selectedCell]);
+  }, [gameState, isBotTurn, isBotVsBot, isFinished, isSwapArmed, phase, selectedCell]);
 
   const validSlideTargets = useMemo(() => {
-    if (effectiveSelectedCell === null || phase !== 'movement' || isBotTurn || isFinished) {
+    if (
+      effectiveSelectedCell === null ||
+      phase !== 'movement' ||
+      isBotTurn ||
+      isBotVsBot ||
+      isFinished
+    ) {
       return [];
     }
     return getLegalSlidesForPiece(gameState, effectiveSelectedCell);
-  }, [effectiveSelectedCell, gameState, isBotTurn, isFinished, phase]);
+  }, [effectiveSelectedCell, gameState, isBotTurn, isBotVsBot, isFinished, phase]);
 
   const validSwapTargets = useMemo(() => {
     if (
@@ -460,16 +493,17 @@ export function App() {
       phase !== 'movement' ||
       !isSwapArmed ||
       isBotTurn ||
+      isBotVsBot ||
       isFinished
     ) {
       return [];
     }
     return getLegalSwapsForPiece(gameState, effectiveSelectedCell);
-  }, [effectiveSelectedCell, gameState, isBotTurn, isFinished, isSwapArmed, phase]);
+  }, [effectiveSelectedCell, gameState, isBotTurn, isBotVsBot, isFinished, isSwapArmed, phase]);
 
   const handleCellClick = useCallback(
     (index: number) => {
-      if (isFinished || isBotTurn) return;
+      if (isFinished || isBotTurn || isBotVsBot) return;
 
       if (phase === 'placement') {
         if (gameState.board[index] !== null) return;
@@ -511,6 +545,7 @@ export function App() {
       effectiveSelectedCell,
       gameState,
       isBotTurn,
+      isBotVsBot,
       isFinished,
       isSwapArmed,
       phase,
@@ -521,7 +556,9 @@ export function App() {
 
   const handleToggleSwapButton = useCallback(
     (player: Player) => {
-      if (isFinished || isBotTurn || phase !== 'movement' || !gameState.swapMode) return;
+      if (isFinished || isBotTurn || isBotVsBot || phase !== 'movement' || !gameState.swapMode) {
+        return;
+      }
       if (gameState.currentTurn !== player) return;
       const hasSwap = player === 'X' ? gameState.xHasSwap : gameState.oHasSwap;
       if (!hasSwap) return;
@@ -534,6 +571,7 @@ export function App() {
       gameState.swapMode,
       gameState.xHasSwap,
       isBotTurn,
+      isBotVsBot,
       isFinished,
       phase,
     ],
@@ -543,6 +581,9 @@ export function App() {
     (player: Player) => {
       if (mode === 'bot') {
         return player === humanPlayer ? `You (${player})` : `Bot · ${difficulty} (${player})`;
+      }
+      if (mode === 'bot-vs-bot') {
+        return `Bot · ${difficulty} (${player})`;
       }
       return `Player ${player}`;
     },
@@ -563,6 +604,13 @@ export function App() {
         return `3× Draw · ${tie.winner === 'X' ? xLabel : oLabel} wins tiebreaker`;
       }
       return '3× Repetition · True Draw';
+    }
+    if (isBotVsBot) {
+      const moveNum = gameState.moveCount + 1;
+      if (isSimPaused) {
+        return `Move ${moveNum} · Paused (Bot ${gameState.currentTurn})`;
+      }
+      return `Move ${moveNum} · Bot (${gameState.currentTurn}) thinking…`;
     }
     if (isBotThinking) {
       return `Bot (${difficulty}) is thinking…`;
@@ -597,6 +645,8 @@ export function App() {
     gameState.movementMode,
     gameState.status,
     isBotThinking,
+    isBotVsBot,
+    isSimPaused,
     isSwapArmed,
     mode,
     oLabel,
@@ -618,6 +668,7 @@ export function App() {
     effectiveSelectedCell === null &&
     !isSwapArmed &&
     !isBotTurn &&
+    !isBotVsBot &&
     !isFinished;
 
   const topPlayer: Player = mode === 'bot' ? botPlayer : 'O';
@@ -625,7 +676,7 @@ export function App() {
   const totalPiecesPerPlayer = getPiecesPerPlayer(gameState.gridSize);
 
   const renderTray = (player: Player) => {
-    const isPlayerBot = mode === 'bot' && player === botPlayer;
+    const isPlayerBot = isBotVsBot || (mode === 'bot' && player === botPlayer);
     const unplaced = player === 'X' ? gameState.xPiecesToPlace : gameState.oPiecesToPlace;
     const hasSwap = player === 'X' ? gameState.xHasSwap : gameState.oHasSwap;
 
@@ -637,6 +688,7 @@ export function App() {
         totalPieces={totalPiecesPerPlayer}
         isActive={!isFinished && gameState.currentTurn === player}
         isBot={isPlayerBot}
+        isPaused={isBotVsBot && isSimPaused}
         swapMode={gameState.swapMode}
         phase={phase}
         hasSwap={hasSwap}
@@ -680,7 +732,7 @@ export function App() {
         {/* Status strip */}
         <div className="w-full max-w-[420px] min-h-[26px] flex items-center justify-between gap-2 px-1">
           <p
-            className="text-xs sm:text-sm font-medium text-[#1C1B18] dark:text-[#F2F0EA] truncate"
+            className="text-xs sm:text-sm font-medium text-[#1C1B18] dark:text-[#F2F0EA] truncate tabular-nums"
             aria-live="polite"
           >
             {statusText}
@@ -692,7 +744,7 @@ export function App() {
                 Repetition 2/3
               </span>
             )}
-            {lastHumanEval && !showRepetitionWarning && !isFinished && (
+            {lastHumanEval && !isBotVsBot && !showRepetitionWarning && !isFinished && (
               <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] text-[#5C5A54] dark:text-[#A3A096] tabular-nums">
                 {lastHumanEval.grade} +{lastHumanEval.points}
               </span>
@@ -720,11 +772,49 @@ export function App() {
           oldestOCell={oldestOCell}
           highlightSelectablePieces={highlightSelectablePieces}
           isSwapArmed={isSwapArmed}
-          isInteractive={!isFinished && !isBotTurn}
+          isInteractive={!isFinished && !isBotTurn && !isBotVsBot}
+          compact={isBotVsBot}
           onCellClick={handleCellClick}
         />
 
         {renderTray(bottomPlayer)}
+
+        {isBotVsBot && (
+          <div
+            aria-label="Simulation playback controls"
+            className="w-full max-w-[420px] shrink-0 flex items-center justify-between gap-2 rounded-xl bg-[#ECEAE2] dark:bg-[#22211E] border border-[#D6D3C9] dark:border-[#36342F] px-2.5 py-1.5"
+          >
+            <button
+              type="button"
+              disabled={isFinished}
+              onClick={handleToggleSimPause}
+              className="min-h-[32px] px-3 rounded-lg bg-[#1C1B18] dark:bg-[#F2F0EA] text-[#F7F6F2] dark:text-[#161614] text-xs font-medium hover:opacity-90 disabled:opacity-40 transition-opacity duration-150 ease-out cursor-pointer disabled:cursor-not-allowed"
+            >
+              {isSimPaused ? 'Play' : 'Pause'}
+            </button>
+
+            <div
+              role="group"
+              aria-label="Simulation speed"
+              className="inline-flex rounded-lg bg-[#F7F6F2] dark:bg-[#161614] p-0.5 border border-[#D6D3C9] dark:border-[#36342F] text-xs"
+            >
+              {(['slow', 'normal', 'fast'] as const).map((speed) => (
+                <button
+                  key={speed}
+                  type="button"
+                  onClick={() => setSimSpeed(speed)}
+                  className={`px-2.5 py-1 rounded-md font-medium capitalize transition-all duration-150 ease-out cursor-pointer ${
+                    simSpeed === speed
+                      ? 'bg-[#ECEAE2] dark:bg-[#22211E] text-[#1C1B18] dark:text-[#F2F0EA] border border-[#D6D3C9] dark:border-[#36342F]'
+                      : 'text-[#5C5A54] dark:text-[#A3A096] hover:text-[#1C1B18] dark:hover:text-[#F2F0EA] border border-transparent'
+                  }`}
+                >
+                  {speed}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </main>
 
       <RulesModal isOpen={isRulesOpen} onClose={() => setIsRulesOpen(false)} />

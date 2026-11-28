@@ -591,7 +591,7 @@ function scoreBitboardRoot(
   rootCount: number,
   depth: number,
   outScores: Int32Array,
-  useTieWindow: boolean,
+  tieWindowMargin: number,
 ): boolean {
   const childResult = { score: 0, pathDependent: false };
   let bestSoFar = -INF;
@@ -650,7 +650,7 @@ function scoreBitboardRoot(
       const childOppSwap = swapMode && (!turnIsX ? nextOSwap : nextXSwap);
       score = -evaluateBitboard(childMyMask, childOppMask, childMySwap, childOppSwap, swapMode);
     } else {
-      const childBeta = useTieWindow && i > 0 ? 1 - bestSoFar : INF;
+      const childBeta = tieWindowMargin > 0 && i > 0 ? tieWindowMargin - bestSoFar : INF;
       ctx.repMap.set(nextKey, nextRep);
       negamaxBitboard(
         ctx,
@@ -696,6 +696,7 @@ export function getBitboard4x4MoveWithMeta(
   state: GameState,
   timeBudgetMs = 800,
   maxDepth = 10,
+  randomizeTies = false,
 ): BitboardSearchResult {
   if (state.gridSize !== 4 || state.movementMode !== 'free') {
     throw new Error('Bitboard search only supports 4x4 Free mode.');
@@ -746,12 +747,13 @@ export function getBitboard4x4MoveWithMeta(
     rootCount,
     1,
     bestScores,
-    false,
+    0,
   );
   let depthCompleted = 1;
 
   const deadline = performance.now() + timeBudgetMs;
   ctx.deadline = deadline;
+  const tieWindowMargin = !randomizeTies ? 1 : state.moveCount <= 1 ? 0 : 3;
 
   for (let depth = 2; depth <= maxDepth; depth++) {
     if (performance.now() >= deadline) {
@@ -802,7 +804,7 @@ export function getBitboard4x4MoveWithMeta(
       rootCount,
       depth,
       nextScores,
-      true,
+      tieWindowMargin,
     );
 
     if (!completed) {
@@ -822,24 +824,52 @@ export function getBitboard4x4MoveWithMeta(
     }
   }
 
-  // Pick randomly among equally scored top moves.
-  let tiedCount = 0;
-  for (let i = 0; i < rootCount; i++) {
-    if (bestScores[i] === topScore) {
-      tiedCount++;
-    }
-  }
-
-  let pickIdx = Math.floor(Math.random() * tiedCount);
   let chosenCode = rootMoves[0];
-  for (let i = 0; i < rootCount; i++) {
-    if (bestScores[i] === topScore) {
-      if (pickIdx === 0) {
-        chosenCode = rootMoves[i];
-        break;
-      }
-      pickIdx--;
+
+  if (!randomizeTies || topScore >= FORCED_THRESHOLD) {
+    let tiedCount = 0;
+    for (let i = 0; i < rootCount; i++) {
+      if (bestScores[i] === topScore) tiedCount++;
     }
+    let pickIdx = Math.floor(Math.random() * tiedCount);
+    for (let i = 0; i < rootCount; i++) {
+      if (bestScores[i] === topScore) {
+        if (pickIdx === 0) {
+          chosenCode = rootMoves[i];
+          break;
+        }
+        pickIdx--;
+      }
+    }
+  } else if (state.moveCount <= 1) {
+    // Opening jitter (plies 0-1): pick randomly among the top 3 safe legal moves.
+    const candidates: Array<{ code: number; score: number }> = [];
+    for (let i = 0; i < rootCount; i++) {
+      if (topScore <= -FORCED_THRESHOLD || bestScores[i] > -FORCED_THRESHOLD) {
+        candidates.push({ code: rootMoves[i], score: bestScores[i] });
+      }
+    }
+    // Shuffle before sorting so equal-scored top moves vary fairly.
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    const limit = Math.min(3, candidates.length);
+    chosenCode = candidates[Math.floor(Math.random() * limit)].code;
+  } else {
+    // Midgame tie-breaking: randomly pick among safe moves within +-2 points of topScore.
+    const candidates: number[] = [];
+    for (let i = 0; i < rootCount; i++) {
+      const s = bestScores[i];
+      if (
+        (topScore <= -FORCED_THRESHOLD || s > -FORCED_THRESHOLD) &&
+        topScore - s <= 2
+      ) {
+        candidates.push(rootMoves[i]);
+      }
+    }
+    chosenCode = candidates[Math.floor(Math.random() * candidates.length)];
   }
 
   const move = decodeMove(chosenCode);
@@ -860,6 +890,6 @@ export function getBitboard4x4MoveWithMeta(
   return { move, depthCompleted, nodes: ctx.nodes };
 }
 
-export function getBitboard4x4Move(state: GameState): Move {
-  return getBitboard4x4MoveWithMeta(state).move;
+export function getBitboard4x4Move(state: GameState, randomizeTies = false): Move {
+  return getBitboard4x4MoveWithMeta(state, 800, 10, randomizeTies).move;
 }
